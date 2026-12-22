@@ -1,12 +1,13 @@
 package com.multiemulan.app
 
-import com.multiemulan.shared.LanIdentity
+import com.multiemulan.shared.lan.snes.LanIdentity
 import com.multiemulan.shared.Console
-import com.multiemulan.shared.LanProtocolException
-import com.multiemulan.shared.LanChannel
-import com.multiemulan.shared.NesInputs
-import com.multiemulan.shared.NesLockstep
-import com.multiemulan.shared.LanPipeline
+import com.multiemulan.shared.lan.core.LanProtocolException
+import com.multiemulan.shared.lan.core.LanChannel
+import com.multiemulan.shared.lan.snes.NesInputs
+import com.multiemulan.shared.lan.snes.NesLockstep
+import com.multiemulan.shared.lan.snes.LanPipeline
+import com.multiemulan.shared.lan.gba.GbaLink
 import java.io.DataInputStream
 import java.net.ServerSocket
 import java.net.Socket
@@ -22,6 +23,34 @@ class NesLockstepTest {
         override fun send(bytes: ByteArray) = socket.getOutputStream().write(bytes)
         override fun receive(size: Int) = ByteArray(size).also { DataInputStream(socket.getInputStream()).readFully(it) }
         override fun close() = socket.close()
+    }
+
+    @Test
+    fun gbaEndpointsKeepSeparateTimedWords() {
+        ServerSocket(0).use { server ->
+            Socket("127.0.0.1", server.localPort).use { client ->
+                server.accept().use { accepted ->
+                    client.soTimeout = 2000
+                    accepted.soTimeout = 2000
+                    val host = GbaLink(channel(accepted), true)
+                    val guest = GbaLink(channel(client), false)
+                    val first = GbaLink.Transfer(1024L, 0xabcd)
+                    val second = GbaLink.Transfer(1088L, 0x1234)
+                    val peer = java.util.concurrent.FutureTask {
+                        guest.handshake()
+                        guest.enqueueLocal(second)
+                        guest.exchange()
+                        guest.pollRemote()
+                    }
+                    Thread(peer).start()
+                    host.handshake()
+                    host.enqueueLocal(first)
+                    host.exchange()
+                    assertEquals(second, host.pollRemote())
+                    assertEquals(first, peer.get(2, java.util.concurrent.TimeUnit.SECONDS))
+                }
+            }
+        }
     }
 
     @Test

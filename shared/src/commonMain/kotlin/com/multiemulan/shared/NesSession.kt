@@ -15,6 +15,8 @@ interface NesOutput {
 
 interface NesSession {
     fun setButtons(buttons: Set<NesButton>)
+    fun clearButtons()
     fun setPaused(paused: Boolean)
+    fun requestState(load: Boolean)
     fun stop()
 }

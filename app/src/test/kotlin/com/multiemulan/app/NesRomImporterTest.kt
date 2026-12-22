@@ -1,5 +1,7 @@
 package com.multiemulan.app
 
+import com.multiemulan.shared.Console
+
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,6 +49,18 @@ class NesRomImporterTest {
         assertEquals(listOf("nes", "smc"), result.options.map { it.file.extension })
         assertArrayEquals(snes, result.options.last().file.readBytes())
         assertFailure("truncada", byteArrayOf(1), "short.sfc")
+    }
+
+    @Test
+    fun largeGbaCartridgeCanBeImportedDirectlyOrFromZip() {
+        val gba = ByteArray(16 * 1024 * 1024)
+        for (result in listOf(import(gba, "game.GBA"), import(zip("folder/game.gba" to gba), "game.zip"))) {
+            val copy = result.options.single()
+            assertEquals("gba", copy.file.extension)
+            assertEquals(gba.size.toLong(), copy.file.length())
+            assertEquals(Console.GBA, SelectedGame(copy.name, copy.file).core.console)
+            result.discard()
+        }
     }
 
     @Test

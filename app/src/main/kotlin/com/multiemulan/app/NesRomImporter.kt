@@ -54,13 +54,13 @@ internal object NesRomImporter {
                     withArchive(source, directory) { readRar(it, roms) }
                 magic.startsWith(byteArrayOf(0x50, 0x4b)) || name.hasExtension(".zip") ->
                     withArchive(source, directory) { readZip(it, roms) }
-                name?.romExtension() in setOf(".sfc", ".smc") ->
-                    roms.add(checkNotNull(name)) { output -> source.copyLimited(output, MAX_ROM_BYTES) }
+                name?.romExtension() in setOf(".sfc", ".smc", ".gba") ->
+                    roms.add(checkNotNull(name)) { output -> source.copyLimited(output, romLimit(name)) }
                 name.hasExtension(".nes") -> throw RomImportException("La ROM NES está dañada o no tiene cabecera iNES.")
-                else -> throw RomImportException("Selecciona un archivo .nes, .sfc, .smc, .zip o .rar.")
+                else -> throw RomImportException("Selecciona un archivo .nes, .sfc, .smc, .gba, .zip o .rar.")
             }
 
-            if (roms.options.isEmpty()) throw RomImportException("El archivo no contiene ninguna ROM .nes, .sfc o .smc.")
+            if (roms.options.isEmpty()) throw RomImportException("El archivo no contiene ninguna ROM .nes, .sfc, .smc o .gba.")
             return ImportedRoms(directory, roms.options.toList()).also { successful = true }
         } catch (failure: RomImportException) {
             throw failure
@@ -101,12 +101,12 @@ internal object NesRomImporter {
                 val entry = entries.nextElement()
                 val label = safeArchivePath(entry.name)
                 if (entry.isDirectory || label.romExtension() == null) continue
-                if (entry.size > MAX_ROM_BYTES) throw RomImportException(TOO_LARGE)
+                if (entry.size > romLimit(label)) throw RomImportException(TOO_LARGE)
 
                 roms.add(label) { output ->
                     val crc = CRC32()
                     val size = zip.getInputStream(entry).use { input ->
-                        input.copyLimited(output, MAX_ROM_BYTES, crc)
+                        input.copyLimited(output, romLimit(label), crc)
                     }
                     if (size != entry.size || crc.value != entry.crc) throw RomImportException(DAMAGED)
                 }
@@ -145,7 +145,7 @@ internal object NesRomImporter {
                     Archive.readDataSkip(archive)
                     continue
                 }
-                if (declared > MAX_ROM_BYTES) throw RomImportException(TOO_LARGE)
+                if (declared > romLimit(label)) throw RomImportException(TOO_LARGE)
 
                 roms.add(label) { output ->
                     var size = 0L
@@ -155,7 +155,7 @@ internal object NesRomImporter {
                         val count = buffer.position()
                         if (count == 0) break
                         size += count
-                        if (size > MAX_ROM_BYTES) throw RomImportException(TOO_LARGE)
+                        if (size > romLimit(label)) throw RomImportException(TOO_LARGE)
                         output.write(buffer.array(), 0, count)
                     }
                     if (size != declared) throw RomImportException(DAMAGED)
@@ -203,7 +203,7 @@ private class RomCollector(private val directory: File) {
             throw RomImportException("Una ROM .nes está dañada o no tiene cabecera iNES.")
         }
         if (extension != ".nes" && destination.length() < 512) {
-            throw RomImportException("La ROM SNES está vacía o truncada.")
+            throw RomImportException("La ROM está vacía o truncada.")
         }
         options.add(ImportedRom(label, destination))
     }
@@ -224,8 +224,10 @@ private fun safeArchivePath(path: String): String {
     return normalized
 }
 
+private fun romLimit(name: String) = if (name.hasExtension(".gba")) 32L * 1024 * 1024 else MAX_ROM_BYTES
+
 private fun String.romExtension(): String? =
-    listOf(".nes", ".sfc", ".smc").firstOrNull { endsWith(it, ignoreCase = true) }
+    listOf(".nes", ".sfc", ".smc", ".gba").firstOrNull { endsWith(it, ignoreCase = true) }
 
 private fun String?.hasExtension(extension: String) = this?.endsWith(extension, ignoreCase = true) == true
 

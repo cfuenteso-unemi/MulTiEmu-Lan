@@ -24,6 +24,12 @@ MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público
 
 ## Estado actual
 
+- **SNES LAN v0.9.0**. Medición reportada en ambos jugadores: `droppedSamples=0/0`, `partialWrites=0/0`, 1,00–1,01 s por ventana de 60 fotogramas.
+- **v0.10.0 (código 10)**. El dock ocupa su propia fila dentro del área segura. El inicio anima las ondas y solicita portadas de Libretro Thumbnails fuera del hilo de interfaz. El teclado y el táctil comparten la máscara local, con retención de pulsaciones breves hasta el siguiente muestreo. El jugador anfitrión conserva P1 y el invitado P2.
+- **Organización LAN**. `lan/core` contiene el canal TCP, NSD, tiempos RTT/jitter y métricas. `lan/snes` contiene el protocolo lockstep, su adelanto de entradas y el mapeo libretro compartido con NES. SNES anuncia `_multiemu-snes._tcp`. NES conserva `_multiemu._tcp`.
+- **GBA**. mGBA es una descarga opcional firmada del Buildbot. Acepta ROMs .gba sueltas, ZIP y RAR, con A/B y L/R. `lan/gba` anuncia `_multiemu-gba._tcp`, comprueba la conexión de dos extremos y define colas de transferencias por jugador. Cada extremo envía y verifica una palabra de diagnóstico a través de las colas tras el saludo. La conexión se cierra al terminar la comprobación. Para intercambiar o combatir en Pokémon falta exponer mediante JNI los eventos de inicio y fin de transferencia de mGBA, modo SIO, reloj y ciclos, y aplicar al registro serie las palabras del otro jugador con sincronización de tiempo emulado. La API Android de libretro-kmp 0.1.2 expone RAM y estados, pero carece de esos callbacks.
+- **Almacenamiento**. Ajustes permite elegir una carpeta SAF persistente. Se crean `emulators/{nes,snes,gba}/{roms,saves,savestates,backups,bios,cache,covers,shaders}`. Las ROMs importadas siguen teniendo una copia privada. En juego local se carga la RAM de batería desde el .sav o .srm del mismo nombre, se guarda al pausar o salir y se conservan cinco respaldos por archivo modificado. El menú permite guardar y cargar un savestate. Las BIOS del árbol se preparan en un directorio privado legible por el core. Sin árbol se usa almacenamiento privado y las portadas quedan en cacheDir/covers. Las sesiones lockstep conservan sus directorios temporales aislados.
+
 - **SNES LAN v0.8.0, medición final reportada**. P1/P2 registraron `droppedSamples=0/0` y un ritmo aproximado de 1,005 s por 60 fotogramas.
 - **v0.9.0 (código 9)**. Inicio con mosaicos, ondas y accesos a salas, ROMs, IP y ajustes. Juego inmersivo con controles superpuestos en horizontal, menú rápido, opacidad ajustable y teclado físico para el jugador local. El menú pausa el juego local. En LAN la sesión continúa con los botones liberados.
 
@@ -125,7 +131,10 @@ Nunca uses `--force`, sobrescribas releases ni subas ROMs, BIOS, claves o `local
 
 Usar estos proyectos como referencias de diseño. La elección de cores o una futura distribución requiere revisar los avisos de la revisión exacta y de sus componentes.
 
+En v0.10.0 comprobar además dock y portadas en ambas orientaciones, teclado P2 combinado con multitáctil, permisos SAF después de reiniciar, importación de .sav/.srm y rotación de cinco respaldos. Probar mGBA local y el diagnóstico entre dos salas GBA por separado de SNES LAN.
+
 ## Licencias de cores y librerías
+- mGBA opcional: [MPL-2.0 y avisos de componentes](https://github.com/libretro/mgba/blob/master/LICENSE). [Código fuente](https://github.com/libretro/mgba).
 - Snes9x (previsto como descarga opcional): [licencia no comercial](https://github.com/snes9xgit/snes9x/blob/master/LICENSE). Compatibilidad con GPL sin confirmar.
 - `me.zhanghai.android.libarchive:library:1.1.6`: [Apache-2.0 para el enlace Java/JNI](https://central.sonatype.com/artifact/me.zhanghai.android.libarchive/library). El motor nativo usa principalmente [BSD-2-Clause, con excepciones por archivo](https://github.com/libarchive/libarchive/blob/master/COPYING).
 - `dev.kotlinds:libretro-kmp:0.1.2`: Apache-2.0, según el POM del artefacto y el [repositorio](https://github.com/kotlinds/libretro-kmp).

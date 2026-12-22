@@ -20,6 +20,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.*
+import com.multiemulan.shared.ConsoleFiles
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.graphics.Bitmap
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -80,12 +83,13 @@ import com.multiemulan.shared.Console
 import com.multiemulan.shared.CoreSpec
 import com.multiemulan.shared.CoreStore
 import com.multiemulan.shared.InstalledCore
-import com.multiemulan.shared.LanDiscovery
-import com.multiemulan.shared.LanHost
-import com.multiemulan.shared.LanRoom
-import com.multiemulan.shared.LanSocket
-import com.multiemulan.shared.NesLockstep
-import com.multiemulan.shared.lanAddresses
+import com.multiemulan.shared.lan.core.LanDiscovery
+import com.multiemulan.shared.lan.core.LanHost
+import com.multiemulan.shared.lan.core.LanRoom
+import com.multiemulan.shared.lan.core.LanSocket
+import com.multiemulan.shared.lan.gba.GbaLink
+import com.multiemulan.shared.lan.snes.NesLockstep
+import com.multiemulan.shared.lan.core.lanAddresses
 import com.multiemulan.shared.NesButton
 import com.multiemulan.shared.NesOutput
 import com.multiemulan.shared.NesSession
@@ -101,6 +105,42 @@ private val coreManagerThread = Executors.newSingleThreadExecutor()
 private val lanThread = Executors.newCachedThreadPool()
 
 class MainActivity : ComponentActivity() {
+    private var tree by mutableStateOf<Uri?>(null)
+    private var downloadArt by mutableStateOf(true)
+    private var coversVersion by mutableIntStateOf(0)
+    private var suppressDownload by mutableStateOf(false)
+    private var storageMessage by mutableStateOf<String?>(null)
+    private val chooseTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) coreManagerThread.execute {
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, ConsoleFiles.FLAGS)
+                Console.entries.forEach { ConsoleFiles(applicationContext, uri, it).initialize() }
+            }.onSuccess {
+                val previous = tree
+                lanPrefs.edit().putString("tree", uri.toString()).apply()
+                if (previous != null && previous != uri) runCatching {
+                    contentResolver.releasePersistableUriPermission(previous, ConsoleFiles.FLAGS)
+                }
+                runOnUiThread { tree = uri; storageMessage = "Carpeta preparada." }
+            }.onFailure {
+                if (uri != tree) runCatching { contentResolver.releasePersistableUriPermission(uri, ConsoleFiles.FLAGS) }
+                runOnUiThread { storageMessage = "No se pudo preparar la carpeta: ${it.message}" }
+            }
+        }
+    }
+
+    private fun clearCovers() {
+        val root = tree
+        suppressDownload = true
+        coreManagerThread.execute {
+            runCatching {
+                for (location in listOf(null, root).distinct()) for (console in Console.entries)
+                    BoxArt.clear(ConsoleFiles(applicationContext, location, console))
+            }.onSuccess { runOnUiThread { coversVersion++; storageMessage = "Caché de portadas vacía." } }
+                .onFailure { runOnUiThread { storageMessage = it.message } }
+        }
+    }
+
     private val coreStore by lazy { CoreStore(applicationContext) }
     private var cores by mutableStateOf(emptyMap<CoreSpec, InstalledCore>())
     private var showCores by mutableStateOf(false)
@@ -137,6 +177,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(
             android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT
         ))
+        tree = lanPrefs.getString("tree", null)?.let(Uri::parse)
+        downloadArt = lanPrefs.getBoolean("downloadArt", true)
         val activeExtension = lanPrefs.getString("activeExtension", "nes")
         savedGame("active", activeExtension, lanPrefs.getString("activeName", null))?.let {
             flow = flow.select(it)
@@ -144,10 +186,12 @@ class MainActivity : ComponentActivity() {
         reconnectAvailable = lastLanGame() != null
         coreManagerThread.execute {
             val bundled = runCatching { coreStore.recordBundled(CoreSpec.FCEUMM) }.getOrNull()
+            val gba = coreStore.installed(CoreSpec.MGBA)
             val snes = coreStore.installed(CoreSpec.SNES9X)
             runOnUiThread {
                 cores = listOfNotNull(
                     bundled?.let { CoreSpec.FCEUMM to it },
+                    gba?.let { CoreSpec.MGBA to it },
                     snes?.let { CoreSpec.SNES9X to it },
                 ).toMap()
             }
@@ -157,17 +201,27 @@ class MainActivity : ComponentActivity() {
                 onSurface = Ink, secondary = Blue, surfaceContainerHigh = Color.White)) {
                 val output = game
                 if (output != null) PlayScreen(output) else BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val homeHeight = maxHeight * .85f
                     Waves()
-                    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                        .verticalScroll(rememberScrollState()).padding(12.dp),
+                    val ready = !importing && !managingCore && selection == null && pending == null
+                    val pick = { selectRom.launch(arrayOf("*/*")) }
+                    val selected = flow.menuGame
+                    val location = tree
+                    val allowDownload = downloadArt && !suppressDownload
+                    val cover by produceState<ImageBitmap?>(null, selected, location, Triple(allowDownload, coversVersion, downloadArt)) {
+                        value = null
+                        if (selected != null) value = withContext(Dispatchers.IO) {
+                            runCatching { BoxArt.load(selected, ConsoleFiles(applicationContext, location, selected.core.console), allowDownload)?.asImageBitmap() }.getOrNull()
+                        }
+                    }
+                    val homeHeight = (maxHeight - 185.dp).coerceIn(90.dp, 400.dp)
+                    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val ready = !importing && !managingCore && selection == null && pending == null
-                        val pick = { selectRom.launch(arrayOf("*/*")) }
-                        Home(flow.menuGame, ready, importing, homeHeight, if (pending == null) "Local · P1" else "LAN · Conectando",  ::lanMenu, pick,
-                            { if (flow.menuGame == null) pick() else browseLan() },
-                            { settings = true }, { showCores = true }, { flow.menuGame?.let(::startLocal) })
+                        Home(selected, cover, ready, importing, homeHeight, if (pending == null) "Local · P1" else "LAN · Conectando",
+                            pick, { showCores = true }, { selected?.let(::startLocal) })
+                        if (tree == null) GlassAction(onClick = { chooseTree.launch(null) }) { Text("Elegir carpeta de emuladores") }
+                        storageMessage?.let { Text(it) }
                         if (settings) SettingsDialog(false) { settings = false }
                         if (lanMenuOpen) AlertDialog(shape = RoundedCornerShape(32.dp), containerColor = Color.White, onDismissRequest = { lanMenuOpen = false },
                             title = { Text("Sala LAN") }, text = { Text(flow.selected?.name.orEmpty()) },
@@ -179,7 +233,7 @@ class MainActivity : ComponentActivity() {
             shape = RoundedCornerShape(32.dp), containerColor = Color.White,
                                 onDismissRequest = { confirmCore = null },
                                 title = { Text(core.title) },
-                                text = { Text("Licencia no comercial. Se descargará del Buildbot oficial de Libretro para ${coreStore.abi} y se verificará su firma.") },
+                                text = { Text("${core.license}. Se descargará del Buildbot oficial de Libretro para ${coreStore.abi} y se verificará su firma.") },
                                 confirmButton = {
                                     GlassAction(onClick = {
                                         confirmCore = null
@@ -263,6 +317,8 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                    HomeDock(ready, ::lanMenu, pick, { if (flow.menuGame == null) pick() else browseLan() }, { settings = true })
+                    }
                 }
             }
         }
@@ -328,7 +384,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun inputs() { session?.setButtons(pressed + keys.values) }
-    private fun clearInputs() { keys.clear(); pressed.clear(); inputs() }
+    private fun clearInputs() { keys.clear(); pressed.clear(); session?.clearButtons() }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) clearInputs()
@@ -341,16 +397,17 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (game == null || currentFocus is android.widget.EditText) return super.dispatchKeyEvent(event)
+        if (!resumed || !hasWindowFocus() || game == null || currentFocus is android.widget.EditText) return super.dispatchKeyEvent(event)
         val down = event.action == KeyEvent.ACTION_DOWN
         if (!down && event.action != KeyEvent.ACTION_UP) return super.dispatchKeyEvent(event)
         if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
             if (down && event.repeatCount == 0) menu(!quick)
             return true
         }
-        if (quick) return super.dispatchKeyEvent(event)
+        if (quick || settings) return super.dispatchKeyEvent(event)
         val button = keyButtons[event.keyCode] ?: return super.dispatchKeyEvent(event)
-        if (event.repeatCount == 0) {
+        if (flow.selected?.core?.console != Console.SNES && button in setOf(NesButton.X, NesButton.Y)) return super.dispatchKeyEvent(event)
+        if (!down || event.repeatCount == 0) {
             if (down) keys[event.keyCode] = button else keys.remove(event.keyCode)
             inputs()
         }
@@ -412,6 +469,23 @@ class MainActivity : ComponentActivity() {
                     }
                     Text("Opacidad de controles · ${(opacity*100).roundToInt()} %")
                     Slider(opacity, { opacity = it }, valueRange=.2f..1f)
+                    if (!inGame) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Descargar portadas", Modifier.weight(1f))
+                            Switch(downloadArt, {
+                                downloadArt = it
+                                suppressDownload = false
+                                lanPrefs.edit().putBoolean("downloadArt", it).apply()
+                            })
+                        }
+                        Pill("Limpiar caché de portadas", ::clearCovers)
+                        Pill("Carpeta base de emuladores") { chooseTree.launch(tree) }
+                        tree?.let { Text(Uri.decode(it.lastPathSegment.orEmpty())) }
+                    } else if (flow.mode == GameMode.LOCAL) {
+                        Pill("Guardar partida") { session?.requestState(false) }
+                        Pill("Cargar estado") { session?.requestState(true) }
+                    }
+                    storageMessage?.let { Text(it) }
                     Pill(if (inGame) "Continuar" else "Volver", dismiss)
                     if (inGame) {
                         GlassAction(onClick={ stopLan(); stopGame(); selectRom.launch(arrayOf("*/*")) }) { Text("Cambiar ROM") }
@@ -483,7 +557,7 @@ class MainActivity : ComponentActivity() {
         rooms = emptyList()
         showRooms = true
         try {
-            lan.browse({ rooms = it }, { lanError = it })
+            lan.browse(selected.core.console, { rooms = it }, { lanError = it })
         } catch (failure: RuntimeException) {
             lanError = networkMessage(failure)
         }
@@ -496,7 +570,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun savedGame(prefix: String, extension: String?, name: String?): SelectedGame? {
-        if (extension !in setOf("nes", "sfc", "smc")) return null
+        if (extension !in setOf("nes", "sfc", "smc", "gba")) return null
         val file = File(romDir, "$prefix.$extension")
         return if (file.isFile) SelectedGame(name ?: "ROM", file) else null
     }
@@ -549,6 +623,23 @@ class MainActivity : ComponentActivity() {
                     listener.server.use { socket.accept(it) }
                 } else {
                     socket.connect(checkNotNull(remote))
+                }
+                if (selected.core.console == Console.GBA) {
+                    val link = GbaLink(socket, isHost)
+                    link.handshake()
+                    // Probe the serial queues before reporting the missing native SIO bridge.
+                    val localWord = if (isHost) 0x5031 else 0x5032
+                    val peerWord = if (isHost) 0x5032 else 0x5031
+                    link.enqueueLocal(GbaLink.Transfer(0L, localWord))
+                    link.exchange()
+                    check(link.pollRemote() == GbaLink.Transfer(0L, peerWord)) { "Prueba serie GBA incompatible." }
+                    runOnUiThread {
+                        if (pending === socket) {
+                            stopLan()
+                            lanStatus = "Sala GBA conectada. El intercambio y combate requieren un puente SIO en el core."
+                        }
+                    }
+                    return@execute
                 }
                 runOnUiThread {
                     if (pending === socket) {
@@ -647,7 +738,9 @@ class MainActivity : ComponentActivity() {
         val output = GameOutput {}
         game = output
         session = FceummSession(applicationContext, output, !resumed, { selected.file },
-            coreSpec = selected.core) { failure ->
+            coreSpec = selected.core, romTitle = selected.name,
+            dataFiles = ConsoleFiles(applicationContext, tree, selected.core.console),
+            onStorageMessage = { message -> runOnUiThread { storageMessage = message } }) { failure ->
             Log.e("MulTiEmu", "Error al ejecutar ${selected.core.title}", failure)
             runOnUiThread {
                 if (game === output) {
@@ -728,7 +821,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 importing = false
-                result.onSuccess { flow = flow.select(it) }.onFailure {
+                result.onSuccess { suppressDownload = false; flow = flow.select(it) }.onFailure {
                     importError = "No se pudo guardar la ROM seleccionada."
                     Log.e("MulTiEmu", "Error al guardar ROM", it)
                 }
@@ -753,41 +846,16 @@ private class GameOutput(private val lanLabel: String? = null, private val clean
     var frame by mutableStateOf<ImageBitmap?>(null)
         private set
     var error by mutableStateOf<String?>(null)
-    var metrics by mutableStateOf("RTT — | Jitter — | D — | Underruns —")
-        private set
+    private val counters = com.multiemulan.app.lan.core.LanMetrics(lanLabel)
+    val metrics get() = counters.metrics
     private var audio: AudioTrack? = null
-    private var rttNanos = -1L
-    private var jitterNanos = -1L
-    private var saveNanos = 0L
-    private var hashNanos = 0L
-    private var framesPlayed = 0L
-    private var windowWait = 0L
-    private var maxWait = 0L
     private var playback: QueuedAudio? = null
 
 
-    override fun onLanCheckpoint(rtt: Long, save: Long, hash: Long) {
-        if (rttNanos >= 0) jitterNanos = kotlin.math.abs(rtt - rttNanos)
-        rttNanos = rtt
-        saveNanos = save
-        hashNanos = hash
-    }
+    override fun onLanCheckpoint(rtt: Long, save: Long, hash: Long) = counters.onLanCheckpoint(rtt, save, hash)
 
-    override fun onLanFrame(waitNanos: Long, delayFrames: Int) {
-        windowWait += waitNanos
-        maxWait = maxOf(maxWait, waitNanos)
-        framesPlayed++
-        if (framesPlayed % 60 != 0L) return
-        fun ms(ns: Long) = "%.2f".format(java.util.Locale.ROOT, ns / 1e6)
-        val jitter = if (jitterNanos < 0) "—" else ms(jitterNanos)
-        val underruns = audio?.underrunCount ?: 0
-        metrics = "RTT ${ms(rttNanos)} | Jitter $jitter | D ${ms(windowWait / 60)} | Underruns $underruns"
-        android.util.Log.i("LanMetrics", "$lanLabel frame=$framesPlayed $metrics (ms) " +
-            "waitMaxMs=${ms(maxWait)} saveMs=${ms(saveNanos)} sha256Ms=${ms(hashNanos)} " +
-            "delayFrames=$delayFrames partialWrites=${playback?.partialWrites ?: 0} droppedSamples=${playback?.droppedSamples ?: 0}")
-        windowWait = 0
-        maxWait = 0
-    }
+    override fun onLanFrame(waitNanos: Long, delayFrames: Int) =
+        counters.onLanFrame(waitNanos, delayFrames, audio, playback)
 
     override fun onVideo(width: Int, height: Int, argb: IntArray) {
         frame = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()

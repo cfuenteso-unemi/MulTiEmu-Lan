@@ -1,4 +1,6 @@
-package com.multiemulan.shared
+package com.multiemulan.shared.lan.snes
+
+import com.multiemulan.shared.lan.core.LanProtocolException
 
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -8,7 +10,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
-import kotlin.math.abs
+import com.multiemulan.shared.lan.core.Timing
 import kotlin.math.ceil
 
 /** Only the emulation thread advances frame. Each sender owns its future input timeline. */
@@ -20,9 +22,9 @@ class LanPipeline(private val session: NesLockstep, private val frameNs: Long) :
     private val hashes = mutableMapOf<Int, ByteArray>()
     private val hashWorker = Executors.newSingleThreadExecutor { Thread(it, "LAN SHA").apply { priority = Thread.MIN_PRIORITY } }
     @Volatile private var closed = false
-    @Volatile var rtt = -1L
-        private set
-    @Volatile private var jitter = 0L
+    private val timing = Timing()
+    val rtt get() = timing.rtt
+    val jitter get() = timing.jitter
     @Volatile var hashTime = 0L
         private set
     var frame = 0
@@ -85,9 +87,7 @@ class LanPipeline(private val session: NesLockstep, private val frameNs: Long) :
                 PONG -> synchronized(this) {
                     check(number == pingToken && pingStart != 0L)
                     val elapsed = System.nanoTime() - pingStart
-                    if (rtt >= 0) jitter = abs(elapsed - rtt)
-                    observeDelay(elapsed)
-                    rtt = elapsed
+                    timing.observe(elapsed, ::observeDelay)
                     pingStart = 0
                     pingToken = -1
                 }

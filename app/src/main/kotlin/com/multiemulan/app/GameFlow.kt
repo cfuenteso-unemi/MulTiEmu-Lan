@@ -5,6 +5,7 @@ import java.io.File
 
 internal data class SelectedGame(val name: String, val file: File) {
     val core = when (file.extension) {
+        "gba" -> CoreSpec.MGBA
         "nes" -> CoreSpec.FCEUMM
         "sfc", "smc" -> CoreSpec.SNES9X
         else -> error("Formato de ROM no admitido.")

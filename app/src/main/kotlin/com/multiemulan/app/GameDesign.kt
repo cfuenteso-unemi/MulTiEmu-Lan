@@ -1,6 +1,10 @@
 package com.multiemulan.app
 
 import android.view.KeyEvent.*
+import androidx.compose.animation.core.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import kotlin.math.sin
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -51,14 +55,20 @@ internal val keyButtons = mapOf(
 
 @Composable
 internal fun Waves() {
+    val phase = rememberInfiniteTransition(label = "Ondas").animateFloat(
+        0f, (2 * Math.PI).toFloat(), infiniteRepeatable(tween(12000, easing = LinearEasing)), label = "Fase")
+    val layers = remember { floatArrayOf(.25f, .48f, .68f) }
+    val path = remember { Path() }
     Canvas(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
         Color(0xFF66CC6E), Color(0xFF8DE07D), Color(0xFF9CE8DF), Color(0xFFB5F0EA), Color(0xFFF6FBF9)
     )))) {
-        for (fraction in listOf(.25f,.48f,.68f)) {
+        for (fraction in layers) {
             val y = size.height * fraction
-            val path = Path().apply {
+            val swell = sin(phase.value + fraction * 6) * size.height * .09f
+            path.apply {
+                reset()
                 moveTo(0f,y)
-                cubicTo(size.width*.36f,y+size.height*.19f,size.width*.68f,y-size.height*.17f,size.width,y)
+                cubicTo(size.width*.36f,y+size.height*.12f+swell,size.width*.68f,y-size.height*.12f-swell,size.width,y)
                 lineTo(size.width,size.height); lineTo(0f,size.height); close()
             }
             drawPath(path,Color.White.copy(alpha=.24f))
@@ -84,8 +94,8 @@ internal fun Pill(label: String, click: () -> Unit) {
 }
 
 @Composable
-internal fun Home(game: SelectedGame?, ready: Boolean, importing: Boolean, height: Dp, badge: String, lan: () -> Unit,
-    pick: () -> Unit, ip: () -> Unit, settings: () -> Unit, cores: () -> Unit, play: () -> Unit) {
+internal fun Home(game: SelectedGame?, cover: ImageBitmap?, ready: Boolean, importing: Boolean, height: Dp, badge: String,
+    pick: () -> Unit, cores: () -> Unit, play: () -> Unit) {
     Column(Modifier.fillMaxWidth().heightIn(min=height), verticalArrangement=Arrangement.SpaceBetween) {
     Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
         Text(badge,Modifier.background(Color.White.copy(alpha=.8f),CircleShape).padding(8.dp))
@@ -94,7 +104,7 @@ internal fun Home(game: SelectedGame?, ready: Boolean, importing: Boolean, heigh
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
-        val side = minOf(150.dp,(maxWidth-12.dp)/2)
+        val side = minOf(150.dp, height.coerceAtLeast(80.dp) * .65f, (maxWidth-12.dp)/2)
         Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             for ((label,action) in listOf((game?.name ?: if(importing) "Importando…" else "Elegir ROM") to
                 (if(game == null) pick else play), "Cores" to cores)) {
@@ -102,14 +112,22 @@ internal fun Home(game: SelectedGame?, ready: Boolean, importing: Boolean, heigh
                 Box(Modifier.size(side).shadow(3.dp,shape).clip(shape).background(glass)
                     .border(4.dp,Color.White,shape).clickable(enabled=ready,onClick=action).padding(10.dp),
                     contentAlignment=Alignment.Center) {
-                    Column(horizontalAlignment=Alignment.CenterHorizontally) {
-                        Text(if(label=="Cores") "▦" else "▶",color=Blue,fontSize=32.sp)
-                        Text(label,color=Ink,maxLines=2)
+                    Column(Modifier.fillMaxSize(), horizontalAlignment=Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment=Alignment.Center) {
+                            if (action == play && cover != null) Image(cover, null, Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)))
+                            else Text(if(label=="Cores") "▦" else "▶",color=Blue,fontSize=32.sp)
+                        }
+                        Text(label, Modifier.fillMaxWidth(), color=Ink, maxLines=2, textAlign=TextAlign.Center, overflow=TextOverflow.Ellipsis)
                     }
                 }
             }
         }
     }
+    }
+}
+
+@Composable
+internal fun HomeDock(ready: Boolean, lan: () -> Unit, pick: () -> Unit, ip: () -> Unit, settings: () -> Unit) {
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
         listOf(Triple("Salas",Color(0xFFFF8C1A),lan),Triple("ROMs",Color(0xFFFFC107),pick),
             Triple("Red / IP",Color(0xFF1E88E5),ip),Triple("Ajustes",Color(0xFF00C9C8),settings))
@@ -122,7 +140,6 @@ internal fun Home(game: SelectedGame?, ready: Boolean, importing: Boolean, heigh
                 }
             }
     }
-    }
 }
 
 @Composable
@@ -132,7 +149,7 @@ internal fun Controller(console: Console, send: (NesButton,Boolean)->Unit) {
         val unit = minOf(50.dp,maxHeight/4,maxWidth/7)
         val snes = console == Console.SNES
         Column(Modifier.align(Alignment.BottomStart),horizontalAlignment=Alignment.CenterHorizontally) {
-            if(snes) Pad(L,"L",Modifier.size(unit*2,unit),callback)
+            if(console != Console.NES) Pad(L,"L",Modifier.size(unit*2,unit),callback)
             Box(Modifier.size(unit*3)) {
                 val shape = RoundedCornerShape(8.dp)
                 Spacer(Modifier.align(Alignment.Center).size(unit,unit*3).background(glass,shape))
@@ -143,7 +160,7 @@ internal fun Controller(console: Console, send: (NesButton,Boolean)->Unit) {
             }
         }
         Column(Modifier.align(Alignment.BottomEnd),horizontalAlignment=Alignment.CenterHorizontally) {
-            if(snes) Pad(R,"R",Modifier.size(unit*2,unit),callback)
+            if(console != Console.NES) Pad(R,"R",Modifier.size(unit*2,unit),callback)
             Box(Modifier.size(unit*3)) {
                 Pad(A,"A",Modifier.align(Alignment.CenterEnd).size(unit),callback)
                 Pad(B,"B",Modifier.align(Alignment.BottomCenter).size(unit),callback)

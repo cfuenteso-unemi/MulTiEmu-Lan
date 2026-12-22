@@ -1,4 +1,8 @@
-package com.multiemulan.shared
+package com.multiemulan.shared.lan.core
+
+import com.multiemulan.shared.Console
+import com.multiemulan.shared.lan.gba.GbaLink
+import com.multiemulan.shared.lan.snes.SNES_SERVICE
 
 import android.content.Context
 import android.net.nsd.NsdManager
@@ -15,7 +19,11 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 
-private const val SERVICE_TYPE = "_multiemu._tcp"
+private fun service(console: Console) = when (console) {
+    Console.NES -> "_multiemu._tcp"
+    Console.SNES -> SNES_SERVICE
+    Console.GBA -> GbaLink.SERVICE
+}
 
 data class LanRoom(val name: String, val game: String, val address: String, val console: Console?)
 
@@ -95,7 +103,7 @@ class LanDiscovery(context: Context) {
         stop()
         val info = NsdServiceInfo().apply {
             serviceName = Build.MODEL.take(16).ifBlank { "Android" }
-            serviceType = SERVICE_TYPE
+            serviceType = service(console)
             port = LAN_PORT
             setAttribute("console", console.name)
             setAttribute("game", game.take(60))
@@ -114,7 +122,7 @@ class LanDiscovery(context: Context) {
         nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
     }
 
-    fun browse(onRooms: (List<LanRoom>) -> Unit, onError: (String) -> Unit) {
+    fun browse(console: Console, onRooms: (List<LanRoom>) -> Unit, onError: (String) -> Unit) {
         stop()
         multicast = wifi?.createMulticastLock("MulTiEmu LAN")?.apply { acquire() }
         val listener = object : NsdManager.DiscoveryListener {
@@ -151,7 +159,7 @@ class LanDiscovery(context: Context) {
             override fun onStopDiscoveryFailed(type: String, code: Int) = Unit
         }
         discovery = listener
-        nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+        nsd.discoverServices(service(console), NsdManager.PROTOCOL_DNS_SD, listener)
     }
 
     private fun resolveNext(onRooms: (List<LanRoom>) -> Unit, onError: (String) -> Unit) {

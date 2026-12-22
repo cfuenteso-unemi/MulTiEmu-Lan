@@ -2,7 +2,9 @@ package com.multiemulan.shared
 
 import android.content.Context
 import dev.kotlinds.libretrokmp.Device
-import dev.kotlinds.libretrokmp.JoypadButton
+import com.multiemulan.shared.lan.snes.*
+import com.multiemulan.shared.lan.core.LanProtocolException
+import dev.kotlinds.libretrokmp.MemoryType
 import dev.kotlinds.libretrokmp.LibretroCore
 import dev.kotlinds.libretrokmp.LibretroFrontend
 import dev.kotlinds.libretrokmp.VideoFrame
@@ -23,11 +25,21 @@ class FceummSession(
     private val lockstep: NesLockstep? = null,
     private val appVersion: Int = 0,
     private val coreSpec: CoreSpec = CoreSpec.FCEUMM,
+    private val dataFiles: ConsoleFiles? = null,
+    private val romTitle: String = "",
+    private val onStorageMessage: (String) -> Unit = {},
     onError: (Throwable) -> Unit,
 ) : NesSession {
     @Volatile private var stopped = false
     @Volatile private var paused = initiallyPaused
-    @Volatile private var inputMask = 0
+    private var inputMask = 0
+    private var pendingPresses = 0
+
+    private val stateRequests = java.util.concurrent.ArrayBlockingQueue<Boolean>(4)
+
+    override fun requestState(load: Boolean) {
+        if (lockstep == null) stateRequests.offer(load)
+    }
 
     init {
         val app = context.applicationContext
@@ -45,24 +57,21 @@ class FceummSession(
         }
     }
 
-    override fun setButtons(buttons: Set<NesButton>) {
-        inputMask = buttons.fold(0) { mask, button ->
-            val id = when (button) {
-                NesButton.UP -> JoypadButton.UP
-                NesButton.DOWN -> JoypadButton.DOWN
-                NesButton.LEFT -> JoypadButton.LEFT
-                NesButton.RIGHT -> JoypadButton.RIGHT
-                NesButton.A -> JoypadButton.A
-                NesButton.B -> JoypadButton.B
-                NesButton.SELECT -> JoypadButton.SELECT
-                NesButton.START -> JoypadButton.START
-                NesButton.X -> JoypadButton.X
-                NesButton.Y -> JoypadButton.Y
-                NesButton.L -> JoypadButton.L
-                NesButton.R -> JoypadButton.R
-            }
-            mask or (1 shl id)
-        }
+    @Synchronized override fun setButtons(buttons: Set<NesButton>) {
+        val next = buttonMask(buttons)
+        pendingPresses = pendingPresses or (next and inputMask.inv())
+        inputMask = next
+    }
+
+    @Synchronized override fun clearButtons() {
+        inputMask = 0
+        pendingPresses = 0
+    }
+
+    @Synchronized private fun pollButtons(): Int {
+        val result = inputMask or pendingPresses
+        pendingPresses = 0
+        return result
     }
 
     override fun setPaused(paused: Boolean) {
@@ -82,9 +91,11 @@ class FceummSession(
         if (stopped) return
         val scratch = lockstep?.let { Files.createTempDirectory(context.cacheDir.toPath(), "lan-core-").toFile() }
         var frameInput = NesInputs(0, 0)
+        val stem = File(romTitle.replace('\\', '/')).name.substringBeforeLast('.').ifBlank { "ROM" }
+        val bios = if (dataFiles?.tree != null) Files.createTempDirectory(context.cacheDir.toPath(), "bios-").toFile() else null
         val frontend = object : LibretroFrontend {
-            override val systemDirectory = File(scratch ?: context.filesDir, "system").apply { mkdirs() }.path
-            override val saveDirectory = File(scratch ?: context.filesDir, if (coreSpec.bundled) "saves" else "saves-snes").apply { mkdirs() }.path
+            override val systemDirectory = (bios ?: File(scratch ?: context.filesDir, "system").apply { mkdirs() }).path
+            override val saveDirectory = File(scratch ?: context.filesDir, when (coreSpec.console) { Console.NES -> "saves"; Console.SNES -> "saves-snes"; Console.GBA -> "saves-gba" }).apply { mkdirs() }.path
 
             override fun onVideoFrame(frame: VideoFrame) =
                 output.onVideo(frame.width, frame.height, frame.pixels)
@@ -102,12 +113,46 @@ class FceummSession(
             }
         }
         try {
+            if (bios != null && dataFiles != null) {
+                for (name in dataFiles.names("bios")) {
+                    dataFiles.read("bios", name, 8 * 1024 * 1024)?.let { File(bios, name).writeBytes(it) }
+                }
+            }
             LibretroCore(library.path, frontend).use { core ->
                 lockstep?.verify(LanIdentity(
                     appVersion, library.sha256(), rom.sha256(), core.systemInfo.libraryVersion,
                     store.abi, coreSpec.console,
                 ))
                 core.loadGame(rom.path)
+                val saves = dataFiles?.names("saves").orEmpty()
+                val saveName = listOf("$stem.sav", "$stem.srm").firstNotNullOfOrNull { candidate ->
+                    saves.firstOrNull { it.equals(candidate, ignoreCase = true) }
+                } ?: "$stem.sav"
+                dataFiles?.read("saves", saveName)?.let { bytes ->
+                    check(bytes.isNotEmpty() && bytes.size <= core.memorySize(MemoryType.SAVE_RAM) &&
+                        core.writeMemory(MemoryType.SAVE_RAM, bytes)) { "Save incompatible con la memoria de ${coreSpec.title}." }
+                }
+                fun flushSave() {
+                    if (dataFiles != null) core.readMemory(MemoryType.SAVE_RAM)?.takeIf { it.isNotEmpty() }?.let {
+                        dataFiles.replaceSave(saveName, it)
+                    }
+                }
+                fun handleRequests() {
+                    val files = dataFiles ?: return
+                    while (true) {
+                        val load = stateRequests.poll() ?: break
+                        runCatching {
+                            if (load) {
+                                val bytes = files.read("savestates", "$stem.state") ?: error("Sin estado guardado.")
+                                check(core.loadState(bytes)) { "Estado incompatible." }
+                            } else {
+                                files.write("savestates", "$stem.state", checkNotNull(core.saveState()))
+                                flushSave()
+                            }
+                        }.onSuccess { onStorageMessage(if (load) "Estado cargado." else "Partida guardada.") }
+                            .onFailure { onStorageMessage(it.message ?: "Error de almacenamiento.") }
+                    }
+                }
                 core.setControllerPortDevice(0, Device.JOYPAD)
                 if (lockstep != null) core.setControllerPortDevice(1, Device.JOYPAD)
                 val timing = core.avInfo.timing
@@ -120,9 +165,14 @@ class FceummSession(
                 try {
                     var deadline = System.nanoTime()
                     while (!stopped) {
+                        if (lockstep == null && stateRequests.isNotEmpty()) handleRequests()
                         if (paused && lockstep == null) {
                             output.onPause()
-                            while (paused && !stopped) Thread.sleep(16)
+                            flushSave()
+                            while (paused && !stopped) {
+                                handleRequests()
+                                Thread.sleep(16)
+                            }
                             if (stopped) break
                             output.onResume()
                             deadline = System.nanoTime()
@@ -133,6 +183,7 @@ class FceummSession(
                             saveTime = System.nanoTime() - start
                             network.checkpoint(state)
                         }
+                        val inputMask = pollButtons()
                         frameInput = network?.advance(inputMask) ?: NesInputs(inputMask, 0)
                         core.run()
                         if (network != null) {
@@ -153,9 +204,11 @@ class FceummSession(
                     }
                 } finally {
                     network?.close()
+                    if (dataFiles != null) runCatching { handleRequests(); flushSave() }.onFailure { onStorageMessage(it.message ?: "Error al guardar.") }
                 }
             }
         } finally {
+            bios?.deleteRecursively()
             scratch?.deleteRecursively()
         }
     }

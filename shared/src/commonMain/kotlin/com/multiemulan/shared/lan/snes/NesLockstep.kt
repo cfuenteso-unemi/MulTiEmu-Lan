@@ -1,16 +1,7 @@
-package com.multiemulan.shared
+package com.multiemulan.shared.lan.snes
 
-
-
-const val LAN_PORT = 35420
-
-interface LanChannel {
-    fun send(bytes: ByteArray)
-    fun receive(size: Int): ByteArray
-    fun close()
-}
-
-class LanProtocolException(message: String) : Exception(message)
+import com.multiemulan.shared.Console
+import com.multiemulan.shared.lan.core.*
 
 data class LanIdentity(
     val appVersion: Int,
