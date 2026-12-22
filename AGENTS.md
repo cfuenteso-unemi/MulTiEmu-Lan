@@ -62,52 +62,47 @@ MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público
 - **Contenido prohibido en el repositorio**: no subir ROMs, BIOS ni claves (`keystore.properties`, `local.properties`).
 - **Licencias**: registrar la licencia de cada core y librería utilizada.
 
-Flujo por tarea:
-1. Partir de main actualizado y crear una rama (feat/... o fix/...).
-2. Aplicar la sección «Compilación rápida». Si falla la compilación o alguna prueba, no subir y avisarme.
-3. Actualizar «Estado actual» y el prompt de la etapa en cada PR. Revisar git status y git diff, y hacer commit solo de la tarea.
-4. Push de la rama y gh pr create hacia main, indicando qué cambió,
-   qué se probó y qué falta probar en el teléfono.
-5. No aprobar ni fusionar el PR: lo hago yo en la web.
-Nunca hacer push directo a main, usar --force, subir ROMs, BIOS, claves
-o local.properties, ni crear releases sin que yo lo pida.
+## Flujo de trabajo en main
 
-## Compilación rápida
-- Cambios solo de documentación (.md): no compilar ni probar.
-- Cambios de código: compilar y probar una vez, al final de la tarea.
-- No repetir si el código y la configuración no cambiaron desde la
-  última compilación y pruebas correctas; indicarlo en el PR.
-- En releases, reutilizar el APK solo si corresponde al commit y a la
-  versión que se publica; si no, compilar.
+1. Trabaja directamente en `main`, sin ramas de tarea ni PR. Al empezar, revisa `git status` y ejecuta `git pull --ff-only`.
+2. Implementa el cambio sin compilar ni ejecutar pruebas durante la programación. Actualiza «Estado actual» y el prompt de la etapa cuando cambien.
+3. Si cambió la app, toma como base la última release publicada. Sube `versionName` con un incremento minor para una función o patch para una corrección. Aumenta `versionCode` respecto de la última versión distribuida.
+4. Configura `JAVA_HOME` con el JDK que usa Gradle en Android Studio. Antes del commit, compila y ejecuta las pruebas en una única invocación. En Windows, usa `.\gradlew.bat assembleDebug test :shared:testAndroidHostTest`. Si falla, corrige y repite. Si no se logra una ejecución correcta, avisa al usuario y deja la tarea sin subir ni publicar.
+5. Si pasa, revisa `git status` y `git diff`, haz commit solo de la tarea y sube `main`. Después aplica «Releases» al mismo commit.
+6. Si los cambios son solo de documentación, revisa el diff, haz commit solo de la tarea y sube `main`, sin compilar, ejecutar pruebas ni crear una release.
+
+Nunca uses `--force`, sobrescribas releases ni subas ROMs, BIOS, claves o `local.properties`.
 
 ## Releases
 
-- Crear una release solo si el usuario la solicita.
-- Reutilizar el APK únicamente si corresponde al commit y a la versión que se publican. Si no corresponde, compilarlo según «Compilación rápida».
+- Comprueba que el SHA completo del commit subido, la versión del APK y la etiqueta coinciden. Si la etiqueta o la release ya existen, avisa al usuario y conserva la publicación existente.
+- Usa el APK verificado antes del commit y nómbralo `MulTiEmu-Lan-vX.Y.Z.apk`.
+- Ejecuta `gh release create vX.Y.Z MulTiEmu-Lan-vX.Y.Z.apk --target <SHA subido> --prerelease --notes-file <archivo>`.
+- Las notas deben indicar qué cambió, qué queda por probar y las licencias y enlaces al código fuente de los cores y bibliotecas utilizados.
 
 ## Prompts
 
 ### Retomar
 
-> Lee `AGENTS.md`. Revisa `git status`, las ramas y los PR abiertos.
+> Lee `AGENTS.md`. Revisa `git status` y el historial reciente de `main`. Ejecuta `git pull --ff-only` al empezar la tarea.
 > Resume qué funciona, qué queda pendiente y qué bloqueos hay.
 > Propón un plan breve antes de cambiar nada.
 
 ### Nueva función
 
-> Lee AGENTS.md. Parte de main actualizado y crea una rama feat/... para esta función. Impleméntala, verifica el resultado según «Compilación rápida» y abre el PR hacia main siguiendo el flujo por tarea.
+> Lee AGENTS.md. Actualiza main con git pull --ff-only y trabaja en main. Implementa la función, sube la versión minor y sigue «Flujo de trabajo en main» y «Releases».
 
 ### Corregir error
 
-> Lee AGENTS.md. Parte de main actualizado y crea una rama con prefijo fix/. Reproduce el error, explica la causa, corrígelo y verifica que el caso original funciona. Aplica «Compilación rápida» y sigue el flujo por tarea.
+> Lee AGENTS.md. Actualiza main con git pull --ff-only y trabaja en main. Reproduce el error, explica la causa y corrígelo. Sube la versión patch y verifica la corrección en la ejecución final de compilación y pruebas. Sigue «Flujo de trabajo en main» y «Releases».
 
 ### Release
 
-> Lee AGENTS.md y sigue la sección «Releases». Comprueba que el APK corresponde al commit y a la versión que se va a publicar. Si hace falta compilarlo, aplica «Compilación rápida».
+> Lee AGENTS.md y sigue «Flujo de trabajo en main» y «Releases». Usa el APK verificado para el commit subido y publica la prerelease en ese SHA con las notas de cambios, pruebas pendientes, licencias y código fuente.
 
 ### Etapa actual — NES en LAN
 
-> Lee AGENTS.md y retoma NES en LAN. En dos Android ARM64 con la misma ROM, prueba descubrimiento NSD, conexión por IP, reconexión y ambos controles. Verifica el rechazo de ROMs distintas y una desconexión provocada. Juega al menos 30 minutos continuos sin cortes ni desincronización. Registra qué se validó y qué quedó pendiente en el PR. La prueba entre teléfono y emulador ya está registrada. Mientras tanto, sigue «Preparación de la etapa 3 — SNES local y LAN» para el gestor y SNES local. Mantén pendiente la validación de SNES LAN.
+> Lee AGENTS.md y retoma NES en LAN. En dos Android ARM64 con la misma ROM, prueba descubrimiento NSD, conexión por IP, reconexión y ambos controles. Verifica el rechazo de ROMs distintas y una desconexión provocada. Juega al menos 30 minutos continuos sin cortes ni desincronización. Registra qué se validó y qué quedó pendiente en «Estado actual» y, si corresponde, en las notas de la prerelease. La prueba entre teléfono y emulador ya está registrada. Mientras tanto, sigue «Preparación de la etapa 3 — SNES local y LAN» para el gestor y SNES local. Mantén pendiente la validación de SNES LAN.
 
 ## Licencias de cores y librerías
 - Snes9x (previsto como descarga opcional): [licencia no comercial](https://github.com/snes9xgit/snes9x/blob/master/LICENSE). Compatibilidad con GPL sin confirmar.
