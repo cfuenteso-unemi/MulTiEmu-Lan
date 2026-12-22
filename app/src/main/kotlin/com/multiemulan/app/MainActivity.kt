@@ -14,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -87,14 +88,10 @@ class MainActivity : ComponentActivity() {
     private var managingCore by mutableStateOf(false)
     private var coreProgress by mutableStateOf<Int?>(null)
     private var coreError by mutableStateOf<String?>(null)
-    private var localConsole by mutableStateOf(Console.NES)
+    private var flow by mutableStateOf(GameFlow())
     private val lan by lazy { LanDiscovery(applicationContext) }
     private val romDir by lazy { File(noBackupFilesDir, "roms") }
-    private val activeRom by lazy { File(romDir, "active.nes") }
-    private val lastLanRom by lazy { File(romDir, "last-lan.nes") }
     private val lanPrefs by lazy { getSharedPreferences("lan", MODE_PRIVATE) }
-    private var romName by mutableStateOf("NES")
-    private var romReady by mutableStateOf(false)
     private var reconnectAvailable by mutableStateOf(false)
     private var rooms by mutableStateOf(emptyList<LanRoom>())
     private var showRooms by mutableStateOf(false)
@@ -103,7 +100,6 @@ class MainActivity : ComponentActivity() {
     private var lanError by mutableStateOf<String?>(null)
     private var pending by mutableStateOf<LanSocket?>(null)
     private var host: LanHost? = null
-    private var playingLan by mutableStateOf(false)
     private var player by mutableStateOf(1)
     private var session: NesSession? = null
     private var game by mutableStateOf<GameOutput?>(null)
@@ -121,9 +117,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(
             android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT
         ))
-        romReady = activeRom.isFile
-        romName = lanPrefs.getString("activeName", "NES") ?: "NES"
-        reconnectAvailable = lastLanRom.isFile && lanPrefs.contains("host")
+        val activeExtension = lanPrefs.getString("activeExtension", "nes")
+        savedGame("active", activeExtension, lanPrefs.getString("activeName", null))?.let {
+            flow = flow.select(it)
+        }
+        reconnectAvailable = lastLanGame() != null
         coreManagerThread.execute {
             val bundled = runCatching { coreStore.recordBundled(CoreSpec.FCEUMM) }.getOrNull()
             val snes = coreStore.installed(CoreSpec.SNES9X)
@@ -167,32 +165,37 @@ class MainActivity : ComponentActivity() {
                                 },
                             )
                         }
-                        if (playingLan) {
-                            Text("Partida LAN · Jugador $player")
-                        } else if (pending == null && !importing && !managingCore && selection == null &&
-                            localConsole == Console.NES && coreStore.abi in CoreSpec.FCEUMM.architectures
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(enabled = romReady, onClick = { startLan(true, null) }) {
-                                    Text("Crear sala")
+                        BackHandler(enabled = !showRooms && flow.mode != GameMode.MENU) {
+                            if (pending != null) stopLan() else stopGame()
+                        }
+                        if (flow.mode == GameMode.LAN) {
+                            Text("${flow.selected?.core?.console?.label} LAN · Jugador $player")
+                        }
+                        val menuGame = flow.menuGame
+                        if (!importing && !managingCore && selection == null && pending == null) {
+                            if (menuGame != null) {
+                                Text("${menuGame.core.console.label} · ${menuGame.name}")
+                                Button(onClick = { startLocal(menuGame) }) { Text("Jugar local") }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TextButton(onClick = { startLan(true, null) }) { Text("Crear sala LAN") }
+                                    TextButton(onClick = ::browseLan) { Text("Unirme") }
                                 }
-                                TextButton(enabled = romReady, onClick = ::browseLan) {
-                                    Text("Unirse")
-                                }
-                                TextButton(enabled = reconnectAvailable, onClick = ::reconnectLan) {
-                                    Text("Reconectar")
-                                }
+                            }
+                            if (reconnectAvailable && flow.mode == GameMode.MENU) {
+                                TextButton(onClick = ::reconnectLan) { Text("Reconectar") }
                             }
                         }
                         if (pending != null) {
                             TextButton(onClick = ::stopLan) { Text("Salir de LAN") }
+                        } else if (flow.mode == GameMode.LOCAL) {
+                            TextButton(onClick = ::stopGame) { Text("Volver al menú") }
                         }
                         lanStatus?.let { Text(it) }
                         lanError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         if (showRooms) {
                             AlertDialog(
                                 onDismissRequest = ::stopBrowsing,
-                                title = { Text("Salas NES en LAN") },
+                                title = { Text("Salas en LAN") },
                                 text = {
                                     Column {
                                         OutlinedTextField(
@@ -204,8 +207,11 @@ class MainActivity : ComponentActivity() {
                                         if (rooms.isEmpty()) Text("Buscando salas en la red local…")
                                         LazyColumn(Modifier.heightIn(max = 160.dp)) {
                                             items(rooms) { room ->
-                                                TextButton(onClick = { startLan(false, room.address) }) {
-                                                    Text("${room.name} · ${room.game}")
+                                                TextButton(
+                                                    enabled = room.console == menuGame?.core?.console,
+                                                    onClick = { startLan(false, room.address) },
+                                                ) {
+                                                    Text("${room.console?.label ?: "Versión anterior"} · ${room.name} · ${room.game}")
                                                 }
                                             }
                                         }
@@ -247,7 +253,7 @@ class MainActivity : ComponentActivity() {
                         current?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         NesVideo(current?.frame, Modifier.weight(1f).fillMaxWidth())
                         if (current != null && current.error == null) {
-                            NesControls(localConsole) { button, down ->
+                            NesControls(checkNotNull(flow.selected).core.console) { button, down ->
                                 if (game === current) {
                                     if (down) pressed.add(button) else pressed.remove(button)
                                     session?.setButtons(pressed)
@@ -310,11 +316,8 @@ class MainActivity : ComponentActivity() {
 
     private fun manageCore(core: CoreSpec, remove: Boolean) {
         if (managingCore) return
-        session?.stop()
-        session = null
-        game = null
-        pressed.clear()
-        localConsole = Console.NES
+        stopLan()
+        stopGame()
         managingCore = true
         coreProgress = null
         coreError = null
@@ -359,11 +362,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         discardSelection()
-        session?.stop()
+        stopLan()
+        stopGame()
         super.onDestroy()
     }
 
     private fun browseLan() {
+        val selected = flow.menuGame ?: return
+        if (!ensureCore(selected)) return
         lanError = null
         rooms = emptyList()
         showRooms = true
@@ -380,22 +386,39 @@ class MainActivity : ComponentActivity() {
         lan.stop()
     }
 
+    private fun savedGame(prefix: String, extension: String?, name: String?): SelectedGame? {
+        if (extension !in setOf("nes", "sfc", "smc")) return null
+        val file = File(romDir, "$prefix.$extension")
+        return if (file.isFile) SelectedGame(name ?: "ROM", file) else null
+    }
+
+    private fun lastLanGame(): SelectedGame? {
+        if (!lanPrefs.contains("host")) return null
+        return savedGame("last-lan", lanPrefs.getString("lastExtension", "nes"), lanPrefs.getString("game", null))
+    }
+
     private fun reconnectLan() {
-        if (lanPrefs.getBoolean("host", false)) {
-            startLan(true, null, reconnect = true)
-        } else {
-            lanPrefs.getString("address", null)?.let { startLan(false, it, reconnect = true) }
-        }
+        val previous = lastLanGame() ?: return
+        val isHost = lanPrefs.getBoolean("host", false)
+        val remote = lanPrefs.getString("address", null)
+        if (!isHost && remote == null) return
+        if (!ensureCore(previous)) return
+        stopLan()
+        stopGame()
+        flow = flow.select(previous)
+        startLan(isHost, remote, reconnect = true)
     }
 
     private fun startLan(isHost: Boolean, remote: String?, reconnect: Boolean = false) {
+        val selected = flow.menuGame ?: return
+        if (!ensureCore(selected)) return
         stopBrowsing()
         lanError = null
-        val gameName = if (reconnect) lanPrefs.getString("game", "NES") ?: "NES" else romName
         val socket = LanSocket()
         val listener = if (isHost) LanHost() else null
         pending = socket
         host = listener
+        flow = flow.start(GameMode.CONNECTING)
         lanStatus = if (isHost) "Creando sala…" else "Conectando…"
         lanThread.execute {
             try {
@@ -404,9 +427,11 @@ class MainActivity : ComponentActivity() {
                     val ips = lanAddresses().ifBlank { "sin IPv4 local" }
                     runOnUiThread {
                         if (pending === socket) {
-                            lanStatus = "IP del host: $ips · Esperando jugador 2"
+                            lanStatus = "${selected.core.console.label} · IP del host: $ips · Esperando jugador 2"
                             try {
-                                lan.advertise(gameName) { lanError = it }
+                                lan.advertise(selected.core.console, selected.name) {
+                                    if (pending === socket) lanError = it
+                                }
                             } catch (_: RuntimeException) {
                                 lanError = "No se pudo anunciar la sala. Usa la IP."
                             }
@@ -419,7 +444,7 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     if (pending === socket) {
                         lan.stop()
-                        startLanGame(socket, isHost, remote, gameName, reconnect)
+                        startLanGame(socket, isHost, remote, selected, reconnect)
                     } else socket.close()
                 }
             } catch (failure: Exception) {
@@ -439,12 +464,10 @@ class MainActivity : ComponentActivity() {
         socket: LanSocket,
         isHost: Boolean,
         remote: String?,
-        gameName: String,
+        selected: SelectedGame,
         reconnect: Boolean,
     ) {
-        session?.stop()
-        pressed.clear()
-        playingLan = true
+        flow = flow.connected()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         player = if (isHost) 1 else 2
         lanStatus = null
@@ -454,21 +477,15 @@ class MainActivity : ComponentActivity() {
         val version = packageManager.getPackageInfo(packageName, 0).versionCode
         session = FceummSession(applicationContext, output, false, {
             if (!reconnect) {
-                val target = AtomicFile(lastLanRom)
-                val stream = target.startWrite()
-                try {
-                    activeRom.inputStream().use { it.copyTo(stream) }
-                    target.finishWrite(stream)
-                } catch (failure: Exception) {
-                    target.failWrite(stream)
-                    throw failure
-                }
+                val extension = selected.file.extension
+                val destination = File(romDir, "last-lan.$extension")
+                if (selected.file != destination) selected.file.copyAtomicallyTo(destination)
                 lanPrefs.edit().putBoolean("host", isHost).putString("address", remote)
-                    .putString("game", gameName).apply()
+                    .putString("game", selected.name).putString("lastExtension", extension).apply()
                 runOnUiThread { reconnectAvailable = true }
             }
-            lastLanRom
-        }, NesLockstep(socket, isHost), version) { failure ->
+            selected.file
+        }, NesLockstep(socket, isHost), version, selected.core) { failure ->
             runOnUiThread {
                 if (pending === socket) {
                     stopLan()
@@ -479,20 +496,55 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopLan() {
-        stopBrowsing()
-        if (playingLan) {
-            session?.stop()
-            session = null
-            game = null
-            pressed.clear()
-        }
-        playingLan = false
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        pending?.close()
+        val socket = pending
+        val listener = host
         pending = null
-        host?.close()
         host = null
+        stopBrowsing()
+        listener?.close()
+        socket?.close()
+        if (flow.mode == GameMode.CONNECTING || flow.mode == GameMode.LAN) stopGame()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         lanStatus = null
+        lanError = null
+    }
+
+    private fun stopGame() {
+        session?.stop()
+        session = null
+        game = null
+        pressed.clear()
+        flow = flow.exit()
+    }
+
+    private fun ensureCore(selected: SelectedGame): Boolean {
+        val core = selected.core
+        importError = when {
+            coreStore.abi !in core.architectures -> "${core.title} no está disponible para ${coreStore.abi}."
+            !core.bundled && cores[core] == null -> "Instala ${core.title} desde Cores."
+            else -> null
+        }
+        if (importError == null) return true
+        showCores = true
+        return false
+    }
+
+    private fun startLocal(selected: SelectedGame) {
+        if (!ensureCore(selected)) return
+        lanError = null
+        flow = flow.start(GameMode.LOCAL)
+        val output = GameOutput {}
+        game = output
+        session = FceummSession(applicationContext, output, !resumed, { selected.file },
+            coreSpec = selected.core) { failure ->
+            Log.e("MulTiEmu", "Error al ejecutar ${selected.core.title}", failure)
+            runOnUiThread {
+                if (game === output) {
+                    stopGame()
+                    importError = failure.message ?: "No se pudo ejecutar la ROM."
+                }
+            }
+        }
     }
 
     private fun validIp(value: String): Boolean {
@@ -550,53 +602,39 @@ class MainActivity : ComponentActivity() {
 
     private fun openRom(batch: ImportedRoms, rom: ImportedRom) {
         selection = null
-        val isNes = rom.file.extension == "nes"
-        val core = if (isNes) CoreSpec.FCEUMM else CoreSpec.SNES9X
-        if ((!core.bundled && cores[core] == null) || coreStore.abi !in core.architectures) {
-            romImportThread.execute(batch::discard)
-            importError = if (coreStore.abi !in core.architectures) {
-                "${core.title} no está disponible para ${coreStore.abi}."
-            } else "Instala ${core.title} desde Cores y vuelve a elegir la ROM."
-            showCores = true
-            return
-        }
-        localConsole = core.console
-        if (isNes) romReady = false
-        session?.stop()
-        pressed.clear()
-        val output = GameOutput(batch::discard)
-        val app = applicationContext
-        game = output
-        session = FceummSession(app, output, !resumed, {
-            try {
-                val directory = File(app.noBackupFilesDir, "roms").apply { mkdirs() }
-                val file = File(directory, "active.${rom.file.extension}")
-                val target = AtomicFile(file)
-                val stream = target.startWrite()
-                try {
-                    rom.file.inputStream().use { it.copyTo(stream) }
-                    target.finishWrite(stream)
-                } catch (failure: Exception) {
-                    target.failWrite(stream)
-                    throw failure
-                }
-                if (isNes) {
-                    lanPrefs.edit().putString("activeName", rom.name).apply()
-                    runOnUiThread {
-                        if (game === output) {
-                            romName = rom.name
-                            romReady = true
-                        }
-                    }
-                }
-                file
-            } finally {
-                batch.discard()
+        stopLan()
+        stopGame()
+        importing = true
+        romImportThread.execute {
+            val result = runCatching {
+                val extension = rom.file.extension
+                val file = File(romDir, "active.$extension")
+                rom.file.copyAtomicallyTo(file)
+                lanPrefs.edit().putString("activeName", rom.name).putString("activeExtension", extension).apply()
+                SelectedGame(rom.name, file)
             }
-        }, coreSpec = core) { failure ->
-            Log.e("MulTiEmu", "Error al ejecutar ${core.title}", failure)
-            output.error = failure.message ?: "No se pudo ejecutar la ROM."
+            batch.discard()
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                importing = false
+                result.onSuccess { flow = flow.select(it) }.onFailure {
+                    importError = "No se pudo guardar la ROM seleccionada."
+                    Log.e("MulTiEmu", "Error al guardar ROM", it)
+                }
+            }
         }
+    }
+}
+
+private fun File.copyAtomicallyTo(destination: File) {
+    val target = AtomicFile(destination)
+    val stream = target.startWrite()
+    try {
+        inputStream().use { it.copyTo(stream) }
+        target.finishWrite(stream)
+    } catch (failure: Exception) {
+        target.failWrite(stream)
+        throw failure
     }
 }
 

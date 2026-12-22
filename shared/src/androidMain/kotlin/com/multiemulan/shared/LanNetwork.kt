@@ -17,7 +17,7 @@ import java.net.Socket
 
 private const val SERVICE_TYPE = "_multiemu._tcp"
 
-data class LanRoom(val name: String, val game: String, val address: String)
+data class LanRoom(val name: String, val game: String, val address: String, val console: Console?)
 
 class LanSocket : LanChannel {
     private val socket = Socket()
@@ -91,12 +91,13 @@ class LanDiscovery(context: Context) {
     private var registration: NsdManager.RegistrationListener? = null
     private var multicast: WifiManager.MulticastLock? = null
 
-    fun advertise(game: String, onError: (String) -> Unit) {
+    fun advertise(console: Console, game: String, onError: (String) -> Unit) {
         stop()
         val info = NsdServiceInfo().apply {
             serviceName = Build.MODEL.take(16).ifBlank { "Android" }
             serviceType = SERVICE_TYPE
             port = LAN_PORT
+            setAttribute("console", console.name)
             setAttribute("game", game.take(60))
         }
         val listener = object : NsdManager.RegistrationListener {
@@ -167,7 +168,9 @@ class LanDiscovery(context: Context) {
                     service.serviceName in found
                 ) {
                     val game = resolved.attributes["game"]?.decodeToString().orEmpty()
-                    rooms[service.serviceName] = LanRoom(service.serviceName, game, address)
+                    val consoleId = resolved.attributes["console"]?.decodeToString()
+                    val console = Console.entries.firstOrNull { it.name == consoleId }
+                    rooms[service.serviceName] = LanRoom(service.serviceName, game, address, console)
                     onRooms(rooms.values.toList())
                 }
                 resolveNext(onRooms, onError)

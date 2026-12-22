@@ -124,7 +124,7 @@ class FceummSession(
                         deadline = System.nanoTime()
                     }
                     if (lockstep?.shouldCheckState() == true) {
-                        val state = core.saveState() ?: throw LanProtocolException("FCEUmm no pudo guardar el estado de la partida.")
+                        val state = core.saveState() ?: throw LanProtocolException("${coreSpec.title} no pudo guardar el estado de la partida.")
                         lockstep.verifyState(MessageDigest.getInstance("SHA-256").digest(state))
                     }
                     frameInput = lockstep?.advance(inputMask) ?: NesInputs(inputMask, 0)

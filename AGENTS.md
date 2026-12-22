@@ -20,7 +20,7 @@ MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público
 5. **GBA**
 6. **DS**
 
-> Con un solo teléfono, se permite implementar el gestor de cores y SNES local mientras queda pendiente NES LAN en dos teléfonos reales. La prueba de 30 minutos entre teléfono y emulador es complementaria. SNES LAN queda sin validar hasta completar antes 30 minutos continuos de NES LAN en dos teléfonos reales.
+> Con un solo teléfono, se permite implementar el gestor de cores y SNES local mientras queda pendiente NES LAN en dos teléfonos reales. La prueba de 30 minutos entre teléfono y emulador es complementaria. Se permite implementar y probar SNES LAN mientras la validación final de 30 minutos continuos de NES LAN entre dos teléfonos reales sigue pendiente.
 
 ## Estado actual
 
@@ -28,7 +28,7 @@ MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público
 - **Implementado en LAN**: salas con descubrimiento NSD e IP manual, compatibilidad de app, core y ROM, lockstep TCP para dos jugadores, detección de desincronización y reconexión a la última sala con la ROM local.
 - **Validación parcial**: NES en LAN funcionó entre un teléfono Android y un emulador, según la prueba reportada. La validación de 30 minutos continuos sin cortes ni desincronización entre dos teléfonos Android reales sigue pendiente, al igual que los casos instrumentados de RAR4 y RAR5 en teléfono.
 - **Problemas conocidos**: FCEUmm incluido solo funciona en ARM64. La variante x86_64 permite SNES local mediante descarga de Snes9x; usa traducción ARM con el APK ARM64 para probar NES en el AVD.
-- **Etapa 3**: Gestor de cores y SNES local implementados con Snes9x opcional, descarga manual y firma del Buildbot. Verificados en un AVD x86_64 la descarga firmada y el arranque local sin red con una ROM sintética. Pendiente validar audio y controles con una ROM de prueba en un teléfono ARM64. SNES LAN permanece fuera del flujo de juego.
+- **Etapa 3**: Gestor de cores y SNES local implementados con Snes9x opcional, descarga manual y firma del Buildbot. Verificados en un AVD x86_64 la descarga firmada y el arranque local sin red con una ROM sintética. Pendiente validar audio y controles con una ROM de prueba en un teléfono ARM64. NES y SNES ofrecen un menú al elegir ROM y comparten las salas LAN y el lockstep. La validación de SNES LAN entre dispositivos queda pendiente.
 - **Siguiente paso**: ejecutar la prueba mixta de 30 minutos y validar SNES local. La sesión de NES LAN entre dos teléfonos ARM64 sigue pendiente.
 
 ## Prueba complementaria de NES LAN — teléfono y emulador
@@ -47,7 +47,7 @@ MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público
 - Antes de cargar el core, verificar la descarga y el binario esperado. Verificar la firma RACSIG01 con las claves de producción publicadas por RetroArch. La instalación y las actualizaciones son manuales. Un core instalado funciona sin internet; se puede borrar o actualizar desde «Cores». Validar límites del ZIP, nombre del archivo, formato ELF y ABI. Registrar SHA-256 del binario y explicar fallos de red, verificación, almacenamiento o arquitectura. Un hash calculado tras descargar identifica el binario; la autenticidad requiere una firma o un hash de referencia confiable.
 - En LAN con la misma ABI, comparar el SHA-256 de los cores y explicar cualquier diferencia. Entre ARM64 y x86_64, comparar la versión del core y verificar la revisión y configuración de compilación cuando estén disponibles. Comparar el estado inicial y los estados periódicos, y detener la partida con un aviso si divergen.
 - Snes9x es el core elegido para priorizar la LAN local. Su [licencia no comercial](https://github.com/snes9xgit/snes9x/blob/master/LICENSE) implica que no es software libre. La compatibilidad con GPL no está confirmada. Revisar los términos aplicables de los componentes antes de distribuir una versión con esta integración.
-- Verificar primero SNES local en Android real. Tras completar la validación de NES LAN en dos teléfonos reales, probar SNES LAN con controles de ambos jugadores, rechazo de versiones o ROMs incompatibles y 30 minutos continuos sin cortes ni desincronización.
+- Verificar primero SNES local en Android real. Probar SNES LAN por separado de la validación pendiente de NES LAN con controles de ambos jugadores, rechazo de versiones o ROMs incompatibles y 30 minutos continuos sin cortes ni desincronización.
 
 ## Comandos de compilación y prueba
 - Compilar debug: `./gradlew assembleDebug` (en Windows: `.\gradlew.bat assembleDebug`)
@@ -102,7 +102,7 @@ Nunca uses `--force`, sobrescribas releases ni subas ROMs, BIOS, claves o `local
 
 ### Etapa actual — NES en LAN
 
-> Lee AGENTS.md y retoma NES en LAN. En dos Android ARM64 con la misma ROM, prueba descubrimiento NSD, conexión por IP, reconexión y ambos controles. Verifica el rechazo de ROMs distintas y una desconexión provocada. Juega al menos 30 minutos continuos sin cortes ni desincronización. Registra qué se validó y qué quedó pendiente en «Estado actual» y, si corresponde, en las notas de la prerelease. La prueba entre teléfono y emulador ya está registrada. Mientras tanto, sigue «Preparación de la etapa 3 — SNES local y LAN» para el gestor y SNES local. Mantén pendiente la validación de SNES LAN.
+> Lee AGENTS.md y retoma NES en LAN. En dos Android ARM64 con la misma ROM, prueba descubrimiento NSD, conexión por IP, reconexión y ambos controles. Verifica el rechazo de ROMs distintas y una desconexión provocada. Juega al menos 30 minutos continuos sin cortes ni desincronización. Registra qué se validó y qué quedó pendiente en «Estado actual» y, si corresponde, en las notas de la prerelease. La prueba entre teléfono y emulador ya está registrada. Mientras tanto, sigue «Preparación de la etapa 3 — SNES local y LAN» para el gestor y SNES local. Prueba también el menú local/LAN y la salida de sala en NES y SNES. Registra SNES LAN por separado y conserva el pendiente de 30 minutos de NES LAN en dos teléfonos reales.
 
 ## Licencias de cores y librerías
 - Snes9x (previsto como descarga opcional): [licencia no comercial](https://github.com/snes9xgit/snes9x/blob/master/LICENSE). Compatibilidad con GPL sin confirmar.
