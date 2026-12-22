@@ -24,9 +24,18 @@ Objetivo inicial: Android.
 
 - **Funciona**: NES local con FCEUmm, probado en un Android real. La app incluye vídeo, audio, controles multitáctiles e importación privada desde `.nes`, `.zip` y `.rar`.
 - **Implementado en LAN**: salas con descubrimiento NSD e IP manual, compatibilidad de app, core y ROM, lockstep TCP para dos jugadores, detección de desincronización y reconexión a la última sala con la ROM local.
-- **Falta**: validar NES en LAN con lockstep en dos Android reales durante al menos 30 minutos continuos sin cortes ni desincronización. Sigue pendiente confirmar en teléfono los casos instrumentados de RAR4 y RAR5.
+- **Validación parcial**: NES en LAN funcionó entre un teléfono Android y un emulador, según la prueba reportada. La validación de 30 minutos continuos sin cortes ni desincronización entre dos teléfonos Android reales sigue pendiente, al igual que los casos instrumentados de RAR4 y RAR5 en teléfono.
 - **Problemas conocidos**: el APK actual incluye FCEUmm solo para ARM64.
 - **Siguiente paso**: probar el descubrimiento, la conexión por IP, la reconexión y una partida de 30 minutos entre dos teléfonos ARM64, incluyendo una desconexión provocada.
+
+## Preparación de la etapa 3 — SNES local y LAN
+
+- Mantener NSD, conexión por IP y lockstep TCP comunes a ambas consolas. Separar el protocolo y la sesión de los perfiles de consola, que definen core, extensiones y controles. Verificar consola, core y ROM al conectar y conservar el juego NES existente.
+- Admitir `.sfc` y `.smc` sueltos y dentro de ZIP o RAR. Reutilizar los límites de extracción, el almacenamiento privado y el selector cuando haya varias ROMs.
+- Añadir X, Y, L y R con multitáctil junto a los controles existentes. Adaptar el vídeo y los controles al espacio disponible en vertical, horizontal y ventanas redimensionables. Comprobar áreas táctiles, insets y que se pueda pulsar una dirección y varios botones a la vez.
+- Validar el core elegido para `arm64-v8a` y `x86_64`, con versiones del core compatibles y una prueba de determinismo entre ABI antes de validar LAN. El protocolo actual compara el hash del binario del core. Para cruzar ABI, identificarlos por una revisión y configuración comunes verificables, sin quitar la comprobación periódica del estado.
+- Elegir el core y revisar la distribución antes de integrarlo. El repositorio no declara una licencia general en un archivo `LICENSE`. [Snes9x](https://github.com/snes9xgit/snes9x/blob/master/LICENSE) restringe el uso comercial. [bsnes](https://docs.libretro.com/library/bsnes/) y [Mesen](https://github.com/libretro/MesenCE) son candidatos GPLv3. Verificar la revisión del port, las dos ABI y la compatibilidad de la distribución conjunta con FCEUmm antes de elegir.
+- Tras completar la validación de NES LAN y acordar el core, verificar primero SNES local en Android real. Luego probar SNES LAN con controles de ambos jugadores, rechazo de versiones o ROMs incompatibles y 30 minutos continuos sin cortes ni desincronización.
 
 ## Comandos de compilación y prueba
 - Compilar debug: `./gradlew assembleDebug` (en Windows: `.\gradlew.bat assembleDebug`)
@@ -86,7 +95,7 @@ o local.properties, ni crear releases sin que yo lo pida.
 
 ### Etapa actual — NES en LAN
 
-> Lee AGENTS.md y retoma NES en LAN. En dos Android ARM64 con la misma ROM, prueba descubrimiento NSD, conexión por IP, reconexión y ambos controles. Verifica el rechazo de ROMs distintas y una desconexión provocada. Juega al menos 30 minutos continuos sin cortes ni desincronización. Registra qué se validó y qué quedó pendiente en el PR. Avanza a SNES solo después de completar esta validación.
+> Lee AGENTS.md y retoma NES en LAN. En dos Android ARM64 con la misma ROM, prueba descubrimiento NSD, conexión por IP, reconexión y ambos controles. Verifica el rechazo de ROMs distintas y una desconexión provocada. Juega al menos 30 minutos continuos sin cortes ni desincronización. Registra qué se validó y qué quedó pendiente en el PR. La prueba entre teléfono y emulador ya está registrada. Tras completar los 30 minutos entre dos teléfonos reales y acordar el core, sigue «Preparación de la etapa 3 — SNES local y LAN».
 
 ## Licencias de cores y librerías
 - `me.zhanghai.android.libarchive:library:1.1.6`: [Apache-2.0 para el enlace Java/JNI](https://central.sonatype.com/artifact/me.zhanghai.android.libarchive/library). El motor nativo usa principalmente [BSD-2-Clause, con excepciones por archivo](https://github.com/libarchive/libarchive/blob/master/COPYING).
