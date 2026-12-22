@@ -9,7 +9,10 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.AtomicFile
 import android.util.Log
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -31,6 +34,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,16 +53,42 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.multiemulan.shared.FceummSession
+import com.multiemulan.shared.LanDiscovery
+import com.multiemulan.shared.LanHost
+import com.multiemulan.shared.LanRoom
+import com.multiemulan.shared.LanSocket
+import com.multiemulan.shared.NesLockstep
+import com.multiemulan.shared.lanAddresses
 import com.multiemulan.shared.NesButton
 import com.multiemulan.shared.NesOutput
 import com.multiemulan.shared.NesSession
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 private val romImportThread = Executors.newSingleThreadExecutor { task -> Thread(task, "NES import") }
 
+private val lanThread = Executors.newCachedThreadPool()
+
 class MainActivity : ComponentActivity() {
+    private val lan by lazy { LanDiscovery(applicationContext) }
+    private val romDir by lazy { File(noBackupFilesDir, "roms") }
+    private val activeRom by lazy { File(romDir, "active.nes") }
+    private val lastLanRom by lazy { File(romDir, "last-lan.nes") }
+    private val lanPrefs by lazy { getSharedPreferences("lan", MODE_PRIVATE) }
+    private var romName by mutableStateOf("NES")
+    private var romReady by mutableStateOf(false)
+    private var reconnectAvailable by mutableStateOf(false)
+    private var rooms by mutableStateOf(emptyList<LanRoom>())
+    private var showRooms by mutableStateOf(false)
+    private var address by mutableStateOf("")
+    private var lanStatus by mutableStateOf<String?>(null)
+    private var lanError by mutableStateOf<String?>(null)
+    private var pending by mutableStateOf<LanSocket?>(null)
+    private var host: LanHost? = null
+    private var playingLan by mutableStateOf(false)
+    private var player by mutableStateOf(1)
     private var session: NesSession? = null
     private var game by mutableStateOf<GameOutput?>(null)
     private var resumed = false
@@ -72,6 +102,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(
+            android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT
+        ))
+        romReady = activeRom.isFile
+        romName = lanPrefs.getString("activeName", "NES") ?: "NES"
+        reconnectAvailable = lastLanRom.isFile && lanPrefs.contains("host")
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -81,10 +117,64 @@ class MainActivity : ComponentActivity() {
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Button(
-                            enabled = !importing && selection == null,
+                            enabled = !importing && selection == null && pending == null,
                             onClick = { selectRom.launch(arrayOf("*/*")) },
                         ) {
                             Text(if (importing) "Importando…" else "Elegir ROM de NES")
+                        }
+                        if (playingLan) {
+                            Text("Partida LAN · Jugador $player")
+                        } else if (pending == null && !importing && selection == null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(enabled = romReady, onClick = { startLan(true, null) }) {
+                                    Text("Crear sala")
+                                }
+                                TextButton(enabled = romReady, onClick = ::browseLan) {
+                                    Text("Unirse")
+                                }
+                                TextButton(enabled = reconnectAvailable, onClick = ::reconnectLan) {
+                                    Text("Reconectar")
+                                }
+                            }
+                        }
+                        if (pending != null) {
+                            TextButton(onClick = ::stopLan) { Text("Salir de LAN") }
+                        }
+                        lanStatus?.let { Text(it) }
+                        lanError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        if (showRooms) {
+                            AlertDialog(
+                                onDismissRequest = ::stopBrowsing,
+                                title = { Text("Salas NES en LAN") },
+                                text = {
+                                    Column {
+                                        OutlinedTextField(
+                                            value = address,
+                                            onValueChange = { address = it.take(45) },
+                                            singleLine = true,
+                                            label = { Text("IP del host") },
+                                        )
+                                        if (rooms.isEmpty()) Text("Buscando salas en la red local…")
+                                        LazyColumn(Modifier.heightIn(max = 160.dp)) {
+                                            items(rooms) { room ->
+                                                TextButton(onClick = { startLan(false, room.address) }) {
+                                                    Text("${room.name} · ${room.game}")
+                                                }
+                                            }
+                                        }
+                                        lanError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(
+                                        enabled = validIp(address.trim()),
+                                        onClick = { startLan(false, address.trim()) },
+                                    ) { Text("Unirse por IP") }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = ::stopBrowsing) { Text("Cerrar") }
+                                },
+                            )
                         }
                         importError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         selection?.let { batch ->
@@ -137,10 +227,164 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        if (showRooms || pending != null) stopLan()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         discardSelection()
         session?.stop()
         super.onDestroy()
+    }
+
+    private fun browseLan() {
+        lanError = null
+        rooms = emptyList()
+        showRooms = true
+        try {
+            lan.browse({ rooms = it }, { lanError = it })
+        } catch (failure: RuntimeException) {
+            lanError = networkMessage(failure)
+        }
+    }
+
+    private fun stopBrowsing() {
+        showRooms = false
+        rooms = emptyList()
+        lan.stop()
+    }
+
+    private fun reconnectLan() {
+        if (lanPrefs.getBoolean("host", false)) {
+            startLan(true, null, reconnect = true)
+        } else {
+            lanPrefs.getString("address", null)?.let { startLan(false, it, reconnect = true) }
+        }
+    }
+
+    private fun startLan(isHost: Boolean, remote: String?, reconnect: Boolean = false) {
+        stopBrowsing()
+        lanError = null
+        val gameName = if (reconnect) lanPrefs.getString("game", "NES") ?: "NES" else romName
+        val socket = LanSocket()
+        val listener = if (isHost) LanHost() else null
+        pending = socket
+        host = listener
+        lanStatus = if (isHost) "Creando sala…" else "Conectando…"
+        lanThread.execute {
+            try {
+                if (listener != null) {
+                    listener.bind()
+                    val ips = lanAddresses().ifBlank { "sin IPv4 local" }
+                    runOnUiThread {
+                        if (pending === socket) {
+                            lanStatus = "IP del host: $ips · Esperando jugador 2"
+                            try {
+                                lan.advertise(gameName) { lanError = it }
+                            } catch (_: RuntimeException) {
+                                lanError = "No se pudo anunciar la sala. Usa la IP."
+                            }
+                        }
+                    }
+                    listener.server.use { socket.accept(it) }
+                } else {
+                    socket.connect(checkNotNull(remote))
+                }
+                runOnUiThread {
+                    if (pending === socket) {
+                        lan.stop()
+                        startLanGame(socket, isHost, remote, gameName, reconnect)
+                    } else socket.close()
+                }
+            } catch (failure: Exception) {
+                listener?.close()
+                socket.close()
+                runOnUiThread {
+                    if (pending === socket) {
+                        stopLan()
+                        lanError = networkMessage(failure)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startLanGame(
+        socket: LanSocket,
+        isHost: Boolean,
+        remote: String?,
+        gameName: String,
+        reconnect: Boolean,
+    ) {
+        session?.stop()
+        pressed.clear()
+        playingLan = true
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        player = if (isHost) 1 else 2
+        lanStatus = null
+        val output = GameOutput {}
+        game = output
+        @Suppress("DEPRECATION")
+        val version = packageManager.getPackageInfo(packageName, 0).versionCode
+        session = FceummSession(applicationContext, output, false, {
+            if (!reconnect) {
+                val target = AtomicFile(lastLanRom)
+                val stream = target.startWrite()
+                try {
+                    activeRom.inputStream().use { it.copyTo(stream) }
+                    target.finishWrite(stream)
+                } catch (failure: Exception) {
+                    target.failWrite(stream)
+                    throw failure
+                }
+                lanPrefs.edit().putBoolean("host", isHost).putString("address", remote)
+                    .putString("game", gameName).apply()
+                runOnUiThread { reconnectAvailable = true }
+            }
+            lastLanRom
+        }, NesLockstep(socket, isHost), version) { failure ->
+            runOnUiThread {
+                if (pending === socket) {
+                    stopLan()
+                    lanError = networkMessage(failure)
+                }
+            }
+        }
+    }
+
+    private fun stopLan() {
+        stopBrowsing()
+        if (playingLan) {
+            session?.stop()
+            session = null
+            game = null
+            pressed.clear()
+        }
+        playingLan = false
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        pending?.close()
+        pending = null
+        host?.close()
+        host = null
+        lanStatus = null
+    }
+
+    private fun validIp(value: String): Boolean {
+        val parts = value.split('.')
+        return parts.size == 4 && parts.all { (it.toIntOrNull() ?: -1) in 0..255 }
+    }
+
+    private fun networkMessage(failure: Throwable): String = when (failure) {
+        is SecurityException -> "Android bloqueó el acceso a la red local. Revisa los permisos de la app en Ajustes."
+        is IOException -> if (failure.message.orEmpty().contains("permission", ignoreCase = true) ||
+            failure.message.orEmpty().contains("EPERM", ignoreCase = true)
+        ) {
+            "Android bloqueó el acceso a la red local. Revisa los permisos de la app en Ajustes."
+        } else {
+            "Se perdió la conexión o no se pudo abrir. Comprueba que ambos teléfonos estén en la misma red."
+        }
+        else -> failure.message ?: "No se pudo iniciar la partida LAN."
     }
 
     private fun discardSelection() {
@@ -181,6 +425,7 @@ class MainActivity : ComponentActivity() {
 
     private fun openRom(batch: ImportedRoms, rom: ImportedRom) {
         selection = null
+        romReady = false
         session?.stop()
         pressed.clear()
         val output = GameOutput(batch::discard)
@@ -198,6 +443,13 @@ class MainActivity : ComponentActivity() {
                 } catch (failure: Exception) {
                     target.failWrite(stream)
                     throw failure
+                }
+                lanPrefs.edit().putString("activeName", rom.name).apply()
+                runOnUiThread {
+                    if (game === output) {
+                        romName = rom.name
+                        romReady = true
+                    }
                 }
                 file
             } finally {
