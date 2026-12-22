@@ -1,0 +1,33 @@
+# Gradle
+.gradle/
+.kotlin/
+build/
+**/build/
+
+# Local / IDE
+local.properties
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/caches/
+*.iml
+.DS_Store
+
+# Signing / Keys
+keystore.properties
+*.jks
+*.keystore
+
+# ROMs & BIOS
+[Bb][Ii][Oo][Ss]/
+*.nes
+*.sfc
+*.smc
+*.gb
+*.gbc
+*.gba
+*.nds
+*.bin
+*.rom
+*.iso
+*.zip
+*.7z
