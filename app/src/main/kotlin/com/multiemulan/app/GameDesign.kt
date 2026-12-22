@@ -94,35 +94,42 @@ internal fun Pill(label: String, click: () -> Unit) {
 }
 
 @Composable
-internal fun Home(game: SelectedGame?, cover: ImageBitmap?, ready: Boolean, importing: Boolean, height: Dp, badge: String,
-    pick: () -> Unit, cores: () -> Unit, play: () -> Unit) {
-    Column(Modifier.fillMaxWidth().heightIn(min=height), verticalArrangement=Arrangement.SpaceBetween) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
-        Text(badge,Modifier.background(Color.White.copy(alpha=.8f),CircleShape).padding(8.dp))
-        Box(Modifier.weight(1f),contentAlignment=Alignment.Center) {
-            Spacer(Modifier.padding(end=80.dp).size(28.dp,7.dp).background(Cyan,CircleShape))
-        }
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
-        val side = minOf(150.dp, height.coerceAtLeast(80.dp) * .65f, (maxWidth-12.dp)/2)
-        Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            for ((label,action) in listOf((game?.name ?: if(importing) "Importando…" else "Elegir ROM") to
-                (if(game == null) pick else play), "Cores" to cores)) {
-                val shape = RoundedCornerShape(18.dp)
-                Box(Modifier.size(side).shadow(3.dp,shape).clip(shape).background(glass)
-                    .border(4.dp,Color.White,shape).clickable(enabled=ready,onClick=action).padding(10.dp),
-                    contentAlignment=Alignment.Center) {
-                    Column(Modifier.fillMaxSize(), horizontalAlignment=Alignment.CenterHorizontally) {
-                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment=Alignment.Center) {
-                            if (action == play && cover != null) Image(cover, null, Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)))
-                            else Text(if(label=="Cores") "▦" else "▶",color=Blue,fontSize=32.sp)
-                        }
-                        Text(label, Modifier.fillMaxWidth(), color=Ink, maxLines=2, textAlign=TextAlign.Center, overflow=TextOverflow.Ellipsis)
-                    }
+internal fun LibraryHeader(filter: Console?, count: Int, ready: Boolean, downloading: Boolean,
+    change: (Console?) -> Unit, cores: () -> Unit, download: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box {
+            Pill("Mis ROMs (${filter?.label ?: "Todas"}) · $count juegos ▾") { expanded = true }
+            DropdownMenu(expanded, { expanded = false }) {
+                listOf(null, Console.GBA, Console.SNES, Console.NES).forEach { console ->
+                    DropdownMenuItem(text = { Text(console?.label ?: "Todas") }, onClick = {
+                        expanded = false
+                        change(console)
+                    })
                 }
             }
         }
+        Row {
+            GlassAction(cores, enabled = ready) { Text("▦  Cores") }
+            GlassAction(download, enabled = !downloading && count > 0) {
+                Text(if (downloading) "Descargando…" else "Descargar portadas")
+            }
+        }
     }
+}
+
+@Composable
+internal fun LibraryCard(game: LibraryGame, cover: ImageBitmap?, ready: Boolean, play: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(Modifier.fillMaxWidth().aspectRatio(1f).padding(4.dp).shadow(3.dp, shape)
+        .clip(shape).background(glass).border(3.dp, Color.White, shape)
+        .clickable(enabled = ready, onClick = play).padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            if (cover != null) Image(cover, null, Modifier.fillMaxSize())
+            else Text(game.console.label, color = Blue)
+        }
+        Text(game.name, color = Ink, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -143,10 +150,10 @@ internal fun HomeDock(ready: Boolean, lan: () -> Unit, pick: () -> Unit, ip: () 
 }
 
 @Composable
-internal fun Controller(console: Console, send: (NesButton,Boolean)->Unit) {
+internal fun Controller(console: Console, size: Float, send: (NesButton,Boolean)->Unit) {
     val callback by rememberUpdatedState(send)
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal=8.dp)) {
-        val unit = minOf(50.dp,maxHeight/4,maxWidth/7)
+        val unit = minOf(50.dp * size,maxHeight/4,maxWidth/7)
         val snes = console == Console.SNES
         Column(Modifier.align(Alignment.BottomStart),horizontalAlignment=Alignment.CenterHorizontally) {
             if(console != Console.NES) Pad(L,"L",Modifier.size(unit*2,unit),callback)

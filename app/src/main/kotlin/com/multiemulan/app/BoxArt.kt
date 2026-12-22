@@ -7,55 +7,105 @@ import com.multiemulan.shared.Console
 import com.multiemulan.shared.ConsoleFiles
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.net.URL
 import java.security.MessageDigest
+import java.text.Normalizer
 import javax.net.ssl.HttpsURLConnection
+import org.json.JSONObject
+
+internal class CoverStorageException(cause: Exception) : IOException(cause.localizedMessage, cause)
 
 internal object BoxArt {
-    private val cleaned = Regex("""(?:\s*\([^()]*\)|\s*\[[^\[\]]*\])+$""")
+    private val tags = Regex("""\[[^]]*]|\([^)]*\)""")
     private val managed = Regex("""box-[a-f0-9]{64}\.png""")
+    private val catalogs = mutableMapOf<String, List<String>>()
+    private val aliases = mapOf("esmeralda" to "emerald", "rojo fuego" to "firered",
+        "verde hoja" to "leafgreen", "rubi" to "ruby", "zafiro" to "sapphire")
 
     @Synchronized fun clear(files: ConsoleFiles) {
         files.names("covers").filter(managed::matches).forEach { files.remove("covers", it) }
     }
 
-    @Synchronized fun load(game: SelectedGame, files: ConsoleFiles, download: Boolean): Bitmap? {
-        val title = File(game.name).nameWithoutExtension
-        val key = MessageDigest.getInstance("SHA-256").digest(title.toByteArray()).joinToString("") { "%02x".format(it) }
-        val name = "box-$key.png"
-        files.read("covers", name, 4 * 1024 * 1024)?.let { bytes -> decode(bytes)?.let { return it } }
-        if (!download) return null
-        val system = when (game.core.console) {
-            Console.NES -> "Nintendo - Nintendo Entertainment System"
-            Console.SNES -> "Nintendo - Super Nintendo Entertainment System"
-            Console.GBA -> "Nintendo - Game Boy Advance"
-        }
-        val base = title.replace(cleaned, "").trim()
-        for (candidate in listOf(title, base, "$base (USA)", "$base (Europe)", "$base (World)").distinct()) {
-            val entry = Uri.encode(candidate.replace('&', '_') + ".png")
-            val url = URL("https://thumbnails.libretro.com/${Uri.encode(system)}/Named_Boxarts/$entry")
-            val connection = url.openConnection() as HttpsURLConnection
-            try {
-                connection.connectTimeout = 4000
-                connection.readTimeout = 5000
-                if (connection.responseCode != 200) continue
-                val bytes = connection.inputStream.use { input ->
-                    val output = ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        if (output.size() + count > 4 * 1024 * 1024) return null
-                        output.write(buffer, 0, count)
-                    }
-                    output.toByteArray()
+    private fun words(title: String): Set<String> {
+        var normalized = Normalizer.normalize(title.replace(tags, " "), Normalizer.Form.NFD)
+            .replace(Regex("""\p{M}+"""), "").lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+        for ((alias, english) in aliases) normalized = normalized.replace(Regex("\\b$alias\\b"), english)
+        return normalized.split(' ').filter { it.isNotEmpty() && it !in setOf("version", "edicion", "edition") }.toSet()
+    }
+
+    private fun fetch(url: String, limit: Int): ByteArray? {
+        val connection = URL(url).openConnection() as HttpsURLConnection
+        try {
+            connection.instanceFollowRedirects = true
+            connection.connectTimeout = 6000
+            connection.readTimeout = 10000
+            connection.setRequestProperty("User-Agent", "MulTiEmu-Lan")
+            val status = connection.responseCode
+            if (status == 404) return null
+            if (status != 200) throw IOException("HTTP $status")
+            return connection.inputStream.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(16384)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (output.size() + count > limit) throw IOException("Respuesta demasiado grande")
+                    output.write(buffer, 0, count)
                 }
-                val bitmap = decode(bytes) ?: continue
-                files.write("covers", name, bytes)
-                return bitmap
-            } finally { connection.disconnect() }
+                output.toByteArray()
+            }
+        } finally { connection.disconnect() }
+    }
+
+    @Synchronized fun load(game: LibraryGame, files: ConsoleFiles, fallback: ConsoleFiles, download: Boolean): Bitmap? {
+        val title = File(game.name).nameWithoutExtension
+        val hash = MessageDigest.getInstance("SHA-256").digest(title.toByteArray()).joinToString("") { "%02x".format(it) }
+        val name = "box-$hash.png"
+        val limit = 4 * 1024 * 1024
+        val stored = runCatching { files.read("covers", name, limit) }.getOrNull()
+            ?: if (files.tree != null) fallback.read("covers", name, limit) else null
+        stored?.let { decode(it) }?.let { return it }
+        if (!download) return null
+        val system = when (game.console) {
+            Console.GBA -> "Nintendo_-_Game_Boy_Advance"
+            Console.SNES -> "Nintendo_-_Super_Nintendo_Entertainment_System"
+            Console.NES -> "Nintendo_-_Nintendo_Entertainment_System"
         }
-        return null
+        val repo = "libretro-thumbnails/$system"
+        val raw = "https://raw.githubusercontent.com/$repo/master/Named_Boxarts/"
+        val clean = title.replace(tags, " ").replace('_', ' ').replace(Regex("\\s+"), " ").trim()
+        var bytes = fetch(raw + Uri.encode("$clean.png"), limit)
+        if (bytes == null) {
+            val catalog = catalogs.getOrPut(repo) {
+                val index = fetch("https://api.github.com/repos/$repo/git/trees/master:Named_Boxarts", 24 * 1024 * 1024)
+                    ?: throw IOException("Catálogo no disponible")
+                val json = JSONObject(index.toString(Charsets.UTF_8))
+                if (json.optBoolean("truncated")) throw IOException("Catálogo incompleto")
+                val entries = json.getJSONArray("tree")
+                buildList {
+                    for (i in 0 until entries.length()) {
+                        val path = entries.getJSONObject(i).getString("path")
+                        if (path.endsWith(".png")) add(path)
+                    }
+                }
+            }
+            val wanted = words(clean)
+            if (wanted.isEmpty()) return null
+            val best = catalog.mapNotNull { filename ->
+                val tokens = words(filename.removeSuffix(".png"))
+                if (!tokens.containsAll(wanted)) null else filename to (tokens.size - wanted.size)
+            }.minWithOrNull(compareBy<Pair<String,Int>> { it.second }.thenBy { it.first.length }.thenBy { it.first })
+                ?.first ?: return null
+            bytes = fetch(raw + Uri.encode(best), limit) ?: return null
+        }
+        val image = decode(bytes) ?: throw IOException("Imagen no válida")
+        try { files.write("covers", name, bytes) } catch (failure: Exception) {
+            if (files.tree == null) throw CoverStorageException(failure)
+            try { fallback.write("covers", name, bytes) }
+            catch (storage: Exception) { throw CoverStorageException(storage) }
+        }
+        return image
     }
 
     private fun decode(bytes: ByteArray): Bitmap? {

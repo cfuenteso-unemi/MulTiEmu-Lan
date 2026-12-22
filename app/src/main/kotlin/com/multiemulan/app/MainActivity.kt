@@ -121,10 +121,105 @@ class MainActivity : ComponentActivity() {
                 if (previous != null && previous != uri) runCatching {
                     contentResolver.releasePersistableUriPermission(previous, ConsoleFiles.FLAGS)
                 }
-                runOnUiThread { tree = uri; storageMessage = "Carpeta preparada." }
+                runOnUiThread { tree = uri; refreshLibrary(); storageMessage = "Carpeta preparada." }
             }.onFailure {
                 if (uri != tree) runCatching { contentResolver.releasePersistableUriPermission(uri, ConsoleFiles.FLAGS) }
                 runOnUiThread { storageMessage = "No se pudo preparar la carpeta: ${it.message}" }
+            }
+        }
+    }
+
+    private val library by lazy { RomLibrary(applicationContext) }
+    private var libraryGames by mutableStateOf(emptyList<LibraryGame>())
+    private var artStatus by mutableStateOf<String?>(null)
+    private var downloading by mutableStateOf(false)
+
+    private fun setLibraryFilter(console: Console?) {
+        filter = console
+        lanPrefs.edit().putString("libraryFilter", console?.name).apply()
+    }
+
+    private fun refreshLibrary() {
+        val root = tree
+        romImportThread.execute {
+            val result = runCatching {
+                if (!lanPrefs.getBoolean("libraryMigrated", false)) {
+                    savedGame("active", lanPrefs.getString("activeExtension", "nes"), lanPrefs.getString("activeName", null))
+                        ?.let(library::keep)
+                    lastLanGame()?.let(library::keep)
+                    // v0.10.0 kept one active slot per extension and only one display name.
+                    romDir.listFiles().orEmpty().filter { it.nameWithoutExtension == "active" &&
+                        it.extension in setOf("nes", "sfc", "smc", "gba") &&
+                        it.extension != lanPrefs.getString("activeExtension", "nes")
+                    }.forEach { library.keep(SelectedGame("ROM anterior.${it.extension}", it)) }
+                    lanPrefs.edit().putBoolean("libraryMigrated", true).apply()
+                }
+                library.scan(root) { message -> runOnUiThread { storageMessage = message } }
+            }
+            runOnUiThread {
+                if (!isDestroyed && root == tree) result.onSuccess { libraryGames = it }
+                    .onFailure { storageMessage = it.message }
+            }
+        }
+    }
+
+    private fun rememberGame(selected: SelectedGame) {
+        flow = flow.select(selected)
+        lanPrefs.edit().putString("libraryPath", selected.file.absolutePath).apply()
+    }
+
+    private fun openLibrary(entry: LibraryGame) {
+        val root = tree
+        importing = true
+        importError = null
+        romImportThread.execute {
+            val result = runCatching { library.open(entry, root) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                importing = false
+                result.onSuccess {
+                    rememberGame(it)
+                    startLocal(it)
+                }.onFailure { importError = it.message }
+            }
+        }
+    }
+
+    private fun cover(entry: LibraryGame, root: Uri?, download: Boolean): Bitmap? =
+        BoxArt.load(entry, ConsoleFiles(applicationContext, root, entry.console),
+            ConsoleFiles(applicationContext, null, entry.console), download)
+
+    private fun downloadCovers(entries: List<LibraryGame>) {
+        if (downloading) return
+        val root = tree
+        downloading = true
+        artStatus = "Descargando portadas…"
+        coreManagerThread.execute {
+            var found = 0
+            var missing = 0
+            var errors = 0
+            var diskErrors = 0
+            var detail = ""
+            for ((index, entry) in entries.withIndex()) {
+                if (isDestroyed) return@execute
+                runOnUiThread { artStatus = "Descargando · ${index + 1}/${entries.size} · ${entry.name}" }
+                try {
+                    if (cover(entry, root, true) == null) missing++ else found++
+                } catch (failure: CoverStorageException) {
+                    diskErrors++
+                    detail = failure.localizedMessage.orEmpty()
+                } catch (failure: Exception) {
+                    errors++
+                    detail = failure.localizedMessage.orEmpty()
+                }
+            }
+            runOnUiThread {
+                downloading = false
+                coversVersion++
+                artStatus = "Encontradas: $found · No encontradas: $missing" +
+                    (if (errors > 0) " · Error de red: $errors" else "") +
+                    (if (diskErrors > 0) " · Error de almacenamiento: $diskErrors" else "") +
+                    (if (detail.isNotBlank()) " ($detail)" else "")
             }
         }
     }
@@ -183,6 +278,10 @@ class MainActivity : ComponentActivity() {
         savedGame("active", activeExtension, lanPrefs.getString("activeName", null))?.let {
             flow = flow.select(it)
         }
+        lanPrefs.getString("libraryPath", null)?.let(::File)?.takeIf { it.isFile }?.let {
+            flow = flow.select(SelectedGame(it.name, it))
+        }
+        filter = Console.entries.find { it.name == lanPrefs.getString("libraryFilter", null) }
         reconnectAvailable = lastLanGame() != null
         coreManagerThread.execute {
             val bundled = runCatching { coreStore.recordBundled(CoreSpec.FCEUMM) }.getOrNull()
@@ -204,22 +303,34 @@ class MainActivity : ComponentActivity() {
                     Waves()
                     val ready = !importing && !managingCore && selection == null && pending == null
                     val pick = { selectRom.launch(arrayOf("*/*")) }
-                    val selected = flow.menuGame
                     val location = tree
-                    val allowDownload = downloadArt && !suppressDownload
-                    val cover by produceState<ImageBitmap?>(null, selected, location, Triple(allowDownload, coversVersion, downloadArt)) {
-                        value = null
-                        if (selected != null) value = withContext(Dispatchers.IO) {
-                            runCatching { BoxArt.load(selected, ConsoleFiles(applicationContext, location, selected.core.console), allowDownload)?.asImageBitmap() }.getOrNull()
-                        }
-                    }
-                    val homeHeight = (maxHeight - 185.dp).coerceIn(90.dp, 400.dp)
+                    val messageHeight = maxHeight * .25f
+                    val games = libraryGames.filter { filter == null || it.console == filter }
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Home(selected, cover, ready, importing, homeHeight, if (pending == null) "Local · P1" else "LAN · Conectando",
-                            pick, { showCores = true }, { selected?.let(::startLocal) })
+                        LibraryHeader(filter, games.size, ready, downloading, ::setLibraryFilter,
+                            { showCores = true }, { downloadCovers(games) })
+                        val suffix = filter?.label?.let { " $it" }.orEmpty()
+                        Text((if (tree != null) "Carpeta preparada" else "Biblioteca local") +
+                            " · ${games.size} juegos$suffix", Modifier.align(Alignment.CenterHorizontally))
+                        artStatus?.let { Text(it, Modifier.align(Alignment.CenterHorizontally)) }
+                        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                            columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(116.dp),
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            contentPadding = PaddingValues(8.dp)
+                        ) {
+                            items(games.size, key = { "${games[it].console}/${games[it].name}" }) { index ->
+                                val entry = games[index]
+                                val auto = downloadArt && !suppressDownload
+                                val bitmap by produceState<ImageBitmap?>(null, entry, location, coversVersion to auto) {
+                                    value = withContext(Dispatchers.IO) {
+                                        runCatching { cover(entry, location, auto)?.asImageBitmap() }.getOrNull()
+                                    }
+                                }
+                                LibraryCard(entry, bitmap, ready) { openLibrary(entry) }
+                            }
+                        }
+                    Column(Modifier.fillMaxWidth().heightIn(max = messageHeight).verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
                         if (tree == null) GlassAction(onClick = { chooseTree.launch(null) }) { Text("Elegir carpeta de emuladores") }
                         storageMessage?.let { Text(it) }
                         if (settings) SettingsDialog(false) { settings = false }
@@ -376,7 +487,11 @@ class MainActivity : ComponentActivity() {
     private var quick by mutableStateOf(false)
     private var settings by mutableStateOf(false)
     private var lanMenuOpen by mutableStateOf(false)
-    private var opacity by mutableFloatStateOf(0.78f)
+    private val profiles by lazy { Console.entries.associateWith { CoreProfile(it, lanPrefs) } }
+    private var filter by mutableStateOf<Console?>(null)
+    private val currentProfile get() = profiles.getValue(
+        (if (game == null) filter else null) ?: flow.selected?.core?.console ?: Console.NES
+    )
     private var metrics by mutableStateOf(false)
     private val keys = mutableMapOf<Int, NesButton>()
     private fun lanMenu() {
@@ -405,8 +520,7 @@ class MainActivity : ComponentActivity() {
             return true
         }
         if (quick || settings) return super.dispatchKeyEvent(event)
-        val button = keyButtons[event.keyCode] ?: return super.dispatchKeyEvent(event)
-        if (flow.selected?.core?.console != Console.SNES && button in setOf(NesButton.X, NesButton.Y)) return super.dispatchKeyEvent(event)
+        val button = currentProfile.button(event.keyCode) ?: return super.dispatchKeyEvent(event)
         if (!down || event.repeatCount == 0) {
             if (down) keys[event.keyCode] = button else keys.remove(event.keyCode)
             inputs()
@@ -422,15 +536,21 @@ class MainActivity : ComponentActivity() {
             bars.hide(WindowInsetsCompat.Type.systemBars())
             onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
         }
+        val profile = currentProfile
+        DisposableEffect(profile.value("orientation")) {
+            val previous = requestedOrientation
+            requestedOrientation = listOf(-1, 6, 7)[profile.value("orientation")]
+            onDispose { requestedOrientation = previous }
+        }
         BackHandler { menu(!quick) }
         BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
             val landscape = maxWidth > maxHeight
             val controlsHeight = minOf(220.dp, maxHeight * (if (landscape) .74f else .45f))
-            NesVideo(output.frame, Modifier.fillMaxSize().padding(bottom = if (landscape) 0.dp else controlsHeight))
+            NesVideo(output.frame, profile, Modifier.fillMaxSize().padding(bottom = if (landscape) 0.dp else controlsHeight))
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 if (!quick) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(controlsHeight)
-                    .graphicsLayer { alpha = opacity }) {
-                    Controller(checkNotNull(flow.selected).core.console) { button, down ->
+                    .graphicsLayer { alpha = profile.value("opacity", 78) / 100f }) {
+                    Controller(profile.console, profile.value("size", 100) / 100f) { button, down ->
                         if (down) pressed.add(button) else pressed.remove(button)
                         inputs()
                     }
@@ -462,13 +582,28 @@ class MainActivity : ComponentActivity() {
                 }.focusRequester(focus).focusable()) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    Text(if (inGame) "Menú de juego" else "Ajustes", style=MaterialTheme.typography.titleLarge)
+                    val profile = currentProfile
+                    Text("Ajustes · ${profile.console.label}", style=MaterialTheme.typography.titleLarge)
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Text("Ver métricas", Modifier.weight(1f))
                         Switch(metrics, { metrics = it })
                     }
-                    Text("Opacidad de controles · ${(opacity*100).roundToInt()} %")
-                    Slider(opacity, { opacity = it }, valueRange=.2f..1f)
+                    if (!inGame) Row { Console.entries.forEach { c -> GlassAction({ setLibraryFilter(c) }) { Text(c.label) } } }
+                    Text("Opacidad de controles · ${profile.value("opacity", 78)} %")
+                    Slider(profile.value("opacity", 78).toFloat(), { profile.set("opacity", it.roundToInt()) }, valueRange=20f..100f)
+                    Text("Tamaño de controles · ${profile.value("size", 100)} %")
+                    Slider(profile.value("size", 100).toFloat(), { profile.set("size", it.roundToInt()) }, valueRange=65f..125f)
+                    ProfileChoice(profile, "aspect", "Proporción", listOf("Nativa", "4:3", "3:2"))
+                    ProfileChoice(profile, "orientation", "Orientación", listOf("Automática", "Horizontal", "Vertical"))
+                    ProfileChoice(profile, "filter", "Filtro", listOf("Píxel", "Suave"))
+                    ProfileChoice(profile, "swap", "Teclas J/K", listOf("B/A", "A/B"))
+                    ProfileChoice(profile, "mute", "Audio", listOf("PCM estéreo", "Silencio"))
+                    val rates = listOf(0, 48000, 44100)
+                    val rate = profile.value("sampleRate")
+                    Pill("Frecuencia al iniciar · " + (if (rate == 0) "Del core" else "$rate Hz")) {
+                        profile.set("sampleRate", rates[(rates.indexOf(rate) + 1) % rates.size])
+                    }
+                    Text("emulators/${profile.console.name.lowercase()}/ · bios/")
                     if (!inGame) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Descargar portadas", Modifier.weight(1f))
@@ -528,6 +663,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        refreshLibrary()
         session?.setPaused(quick && flow.mode == GameMode.LOCAL)
     }
 
@@ -671,7 +807,7 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         player = if (isHost) 1 else 2
         lanStatus = null
-        val output = GameOutput("${selected.core.console.label} P$player") {}
+        val output = GameOutput(profiles.getValue(selected.core.console), "${selected.core.console.label} P$player") {}
         game = output
         @Suppress("DEPRECATION")
         val version = packageManager.getPackageInfo(packageName, 0).versionCode
@@ -735,7 +871,7 @@ class MainActivity : ComponentActivity() {
         if (!ensureCore(selected)) return
         lanError = null
         flow = flow.start(GameMode.LOCAL)
-        val output = GameOutput {}
+        val output = GameOutput(profiles.getValue(selected.core.console)) {}
         game = output
         session = FceummSession(applicationContext, output, !resumed, { selected.file },
             coreSpec = selected.core, romTitle = selected.name,
@@ -811,17 +947,18 @@ class MainActivity : ComponentActivity() {
         importing = true
         romImportThread.execute {
             val result = runCatching {
-                val extension = rom.file.extension
-                val file = File(romDir, "active.$extension")
-                rom.file.copyAtomicallyTo(file)
-                lanPrefs.edit().putString("activeName", rom.name).putString("activeExtension", extension).apply()
-                SelectedGame(rom.name, file)
+                library.keep(SelectedGame(rom.name, rom.file))
             }
             batch.discard()
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 importing = false
-                result.onSuccess { suppressDownload = false; flow = flow.select(it) }.onFailure {
+                result.onSuccess {
+                    suppressDownload = false
+                    rememberGame(it)
+                    if (filter != null) setLibraryFilter(it.core.console)
+                    refreshLibrary()
+                }.onFailure {
                     importError = "No se pudo guardar la ROM seleccionada."
                     Log.e("MulTiEmu", "Error al guardar ROM", it)
                 }
@@ -830,7 +967,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun File.copyAtomicallyTo(destination: File) {
+internal fun File.copyAtomicallyTo(destination: File) {
     val target = AtomicFile(destination)
     val stream = target.startWrite()
     try {
@@ -842,7 +979,7 @@ private fun File.copyAtomicallyTo(destination: File) {
     }
 }
 
-private class GameOutput(private val lanLabel: String? = null, private val cleanup: () -> Unit) : NesOutput {
+private class GameOutput(private val profile: CoreProfile, private val lanLabel: String? = null, private val cleanup: () -> Unit) : NesOutput {
     var frame by mutableStateOf<ImageBitmap?>(null)
         private set
     var error by mutableStateOf<String?>(null)
@@ -861,11 +998,16 @@ private class GameOutput(private val lanLabel: String? = null, private val clean
         frame = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
 
+    private var sourceRate = 0
+    private var outputRate = 0
+    private var remainder = 0L
+
     override fun onAudioStart(sampleRate: Int) {
         val channels = AudioFormat.CHANNEL_OUT_STEREO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
-        val minimum = AudioTrack.getMinBufferSize(sampleRate, channels, encoding)
-        check(minimum > 0) { "Frecuencia de audio no admitida: $sampleRate Hz." }
+        val (rate, bufferBytes) = profile.audio(sampleRate)
+        outputRate = rate
+        sourceRate = sampleRate.takeIf { it in 4000..384000 } ?: rate
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -874,18 +1016,34 @@ private class GameOutput(private val lanLabel: String? = null, private val clean
                     .build()
             )
             .setAudioFormat(
-                AudioFormat.Builder().setSampleRate(sampleRate)
+                AudioFormat.Builder().setSampleRate(rate)
                     .setChannelMask(channels).setEncoding(encoding).build()
             )
-            .setBufferSizeInBytes(maxOf(minimum, sampleRate * 4 / 10))
+            .setBufferSizeInBytes(bufferBytes)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         audio = track
-        playback = QueuedAudio(track, sampleRate).also { it.start() }
+        playback = QueuedAudio(track, rate).also { it.start() }
     }
 
     override fun onAudio(samples: ShortArray, frames: Int) {
-        playback?.enqueue(samples, frames * 2)
+        val queue = playback ?: return
+        if (profile.value("mute") == 1) return
+        if (sourceRate == outputRate) {
+            queue.enqueue(samples, frames * 2)
+            return
+        }
+        val converted = ShortArray(((remainder + frames.toLong() * outputRate) / sourceRate).toInt() * 2)
+        var index = 0
+        for (frame in 0 until frames) {
+            remainder += outputRate
+            while (remainder >= sourceRate) {
+                converted[index++] = samples[frame * 2]
+                converted[index++] = samples[frame * 2 + 1]
+                remainder -= sourceRate
+            }
+        }
+        queue.enqueue(converted, index)
     }
 
     override fun onPause() { playback?.pause() }
@@ -903,12 +1061,22 @@ private class GameOutput(private val lanLabel: String? = null, private val clean
 }
 
 @Composable
-private fun NesVideo(frame: ImageBitmap?, modifier: Modifier) {
+private fun ProfileChoice(profile: CoreProfile, key: String, label: String, options: List<String>) {
+    val index = profile.value(key)
+    Pill("$label · ${options[index]}") { profile.set(key, (index + 1) % options.size) }
+}
+
+@Composable
+private fun NesVideo(frame: ImageBitmap?, profile: CoreProfile, modifier: Modifier) {
     Canvas(modifier.background(Color(0xFF0D1117))) {
         if (frame != null) {
-            val scale = minOf(size.width / frame.width, size.height / frame.height)
-            val width = (frame.width * scale).roundToInt()
-            val height = (frame.height * scale).roundToInt()
+            val ratio = when (profile.value("aspect")) {
+                1 -> 4f / 3
+                2 -> 1.5f
+                else -> frame.width.toFloat() / frame.height
+            }
+            val height = minOf(size.width / ratio, size.height).roundToInt()
+            val width = (height * ratio).roundToInt()
             drawImage(
                 image = frame,
                 dstSize = IntSize(width, height),
@@ -916,7 +1084,7 @@ private fun NesVideo(frame: ImageBitmap?, modifier: Modifier) {
                     ((size.width - width) / 2).roundToInt(),
                     ((size.height - height) / 2).roundToInt()
                 ),
-                filterQuality = FilterQuality.None,
+                filterQuality = if (profile.value("filter") == 1) FilterQuality.Low else FilterQuality.None,
             )
         }
     }

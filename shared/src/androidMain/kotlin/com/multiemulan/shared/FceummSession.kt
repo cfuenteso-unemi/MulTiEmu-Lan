@@ -92,10 +92,11 @@ class FceummSession(
         val scratch = lockstep?.let { Files.createTempDirectory(context.cacheDir.toPath(), "lan-core-").toFile() }
         var frameInput = NesInputs(0, 0)
         val stem = File(romTitle.replace('\\', '/')).name.substringBeforeLast('.').ifBlank { "ROM" }
+        val directories = scratch ?: File(context.filesDir, "emulators/${coreSpec.console.name.lowercase()}")
         val bios = if (dataFiles?.tree != null) Files.createTempDirectory(context.cacheDir.toPath(), "bios-").toFile() else null
         val frontend = object : LibretroFrontend {
-            override val systemDirectory = (bios ?: File(scratch ?: context.filesDir, "system").apply { mkdirs() }).path
-            override val saveDirectory = File(scratch ?: context.filesDir, when (coreSpec.console) { Console.NES -> "saves"; Console.SNES -> "saves-snes"; Console.GBA -> "saves-gba" }).apply { mkdirs() }.path
+            override val systemDirectory = (bios ?: File(directories, if (scratch == null) "bios" else "system").apply { mkdirs() }).path
+            override val saveDirectory = File(directories, "saves").apply { mkdirs() }.path
 
             override fun onVideoFrame(frame: VideoFrame) =
                 output.onVideo(frame.width, frame.height, frame.pixels)
@@ -158,7 +159,7 @@ class FceummSession(
                 val timing = core.avInfo.timing
                 check(timing.fps.isFinite() && timing.fps > 0)
                 val frameNanos = (1_000_000_000.0 / timing.fps).roundToLong()
-                output.onAudioStart(timing.sampleRate.roundToInt())
+                output.onAudioStart(timing.sampleRate.takeIf { it.isFinite() && it > 0 }?.roundToInt() ?: 0)
                 val network = lockstep?.let { LanPipeline(it, frameNanos) }
                 var lastRtt = -1L
                 var saveTime = 0L

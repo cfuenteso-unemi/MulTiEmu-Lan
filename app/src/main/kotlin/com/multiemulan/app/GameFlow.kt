@@ -4,7 +4,7 @@ import com.multiemulan.shared.CoreSpec
 import java.io.File
 
 internal data class SelectedGame(val name: String, val file: File) {
-    val core = when (file.extension) {
+    val core = when (file.extension.lowercase()) {
         "gba" -> CoreSpec.MGBA
         "nes" -> CoreSpec.FCEUMM
         "sfc", "smc" -> CoreSpec.SNES9X

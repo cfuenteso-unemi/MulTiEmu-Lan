@@ -24,6 +24,9 @@ MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público
 
 ## Estado actual
 
+- **v0.10.1 (código 11)**. `CoreProfile` guarda preferencias con prefijos `nes_`, `snes_` y `gba_`. Ajustes y el menú rápido controlan proporción de vídeo, orientación, filtro píxel/suave, tamaño y opacidad del mando, distribución J/K, modo PCM/silencio y frecuencia por consola. La frecuencia se aplica al abrir la sesión. La salida valida el mínimo de AudioTrack, prueba 48000/44100 Hz si hace falta y redondea al fotograma PCM16 estéreo de cuatro bytes. A 32768 Hz, 100 ms requieren 13108 bytes alineados. La cola y la precarga del audio siguen en 250 y 60 ms.
+- **Biblioteca**. El inicio combina copias privadas en `emulators/<consola>/roms/` con archivos del directorio SAF correspondiente. Al abrir una ROM externa se registra una copia privada. La píldora Todas/GBA/SNES/NES filtra el conteo y las tarjetas. La migración recupera los archivos activos y la última ROM LAN que aún existan. El botón de portadas procesa el filtro visible, limpia etiquetas y busca títulos y alias en `Named_Boxarts` de Libretro Thumbnails. Guarda las imágenes en `covers/` por consola con respaldo en caché privada.
+
 - **SNES LAN v0.9.0**. Medición reportada en ambos jugadores: `droppedSamples=0/0`, `partialWrites=0/0`, 1,00–1,01 s por ventana de 60 fotogramas.
 - **v0.10.0 (código 10)**. El dock ocupa su propia fila dentro del área segura. El inicio anima las ondas y solicita portadas de Libretro Thumbnails fuera del hilo de interfaz. El teclado y el táctil comparten la máscara local, con retención de pulsaciones breves hasta el siguiente muestreo. El jugador anfitrión conserva P1 y el invitado P2.
 - **Organización LAN**. `lan/core` contiene el canal TCP, NSD, tiempos RTT/jitter y métricas. `lan/snes` contiene el protocolo lockstep, su adelanto de entradas y el mapeo libretro compartido con NES. SNES anuncia `_multiemu-snes._tcp`. NES conserva `_multiemu._tcp`.
@@ -122,6 +125,8 @@ Nunca uses `--force`, sobrescribas releases ni subas ROMs, BIOS, claves o `local
 ### Etapa actual — NES en LAN
 
 > Lee AGENTS.md y retoma NES en LAN. En dos Android ARM64 con la misma ROM, prueba descubrimiento NSD, conexión por IP, reconexión y ambos controles. Verifica el rechazo de ROMs distintas y una desconexión provocada. Juega al menos 30 minutos continuos sin cortes ni desincronización. Registra qué se validó y qué quedó pendiente en «Estado actual» y, si corresponde, en las notas de la prerelease. La prueba entre teléfono y emulador ya está registrada. Mientras tanto, sigue «Preparación de la etapa 3 — SNES local y LAN» para el gestor y SNES local. Prueba también el menú local/LAN y la salida de sala en NES y SNES. En v0.9.0 verifica el teclado de P1/P2, dos dedos simultáneos, la liberación de entradas al abrir el menú o perder foco y el vídeo en ambas orientaciones. Captura `LanMetrics` en ambos jugadores durante la prueba y compara v0.8.0 con v0.7.0 (fotogramas 0–120, recuperación tras picos, ventanas con underruns simultáneos y múltiplos de 300), anotando el fotograma de cada corte. Registra SNES LAN por separado y conserva el pendiente de 30 minutos de NES LAN en dos teléfonos reales.
+
+En v0.10.1 probar el arranque, tono y ritmo de mGBA en ARM64, la independencia de los perfiles, las ROMs SAF tras reiniciar y las portadas de Pokémon Esmeralda con y sin conexión. Repetir la medición de SNES LAN en ambos jugadores.
 
 ## Referencias para LAN, GB y GBA
 

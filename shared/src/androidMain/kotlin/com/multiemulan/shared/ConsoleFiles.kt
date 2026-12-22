@@ -16,11 +16,11 @@ class ConsoleFiles(private val context: Context, val tree: Uri?, private val con
     private val key = console.name.lowercase()
     private val folders = mutableMapOf<String, Uri>()
 
-    private fun entries(parent: Uri): Map<String, Uri> {
+    private fun entries(parent: Uri, filesOnly: Boolean = false): Map<String, Uri> {
         val children = Docs.buildChildDocumentsUriUsingTree(parent, Docs.getDocumentId(parent))
-        return resolver.query(children, arrayOf(Doc.COLUMN_DISPLAY_NAME, Doc.COLUMN_DOCUMENT_ID), null, null, null)
+        return resolver.query(children, arrayOf(Doc.COLUMN_DISPLAY_NAME, Doc.COLUMN_DOCUMENT_ID, Doc.COLUMN_MIME_TYPE), null, null, null)
             ?.use { cursor -> buildMap {
-                while (cursor.moveToNext()) put(cursor.getString(0), Docs.buildDocumentUriUsingTree(parent, cursor.getString(1)))
+                while (cursor.moveToNext()) if (!filesOnly || cursor.getString(2) != Doc.MIME_TYPE_DIR) put(cursor.getString(0), Docs.buildDocumentUriUsingTree(parent, cursor.getString(1)))
             } } ?: throw IOException("No se pudo leer la carpeta seleccionada.")
     }
 
@@ -43,7 +43,7 @@ class ConsoleFiles(private val context: Context, val tree: Uri?, private val con
         else File(context.filesDir, "emulators/$key/$dir")
 
     fun names(dir: String): Set<String> = if (tree == null) local(dir).list().orEmpty().toSet()
-        else entries(folder(dir)).keys
+        else entries(folder(dir), filesOnly = true).keys
 
     private fun checked(name: String): String {
         require(name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\\' !in name)
