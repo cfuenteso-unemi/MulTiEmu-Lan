@@ -7,6 +7,8 @@ import dev.kotlinds.libretrokmp.LibretroCore
 import dev.kotlinds.libretrokmp.LibretroFrontend
 import dev.kotlinds.libretrokmp.VideoFrame
 import java.io.File
+import java.security.MessageDigest
+import java.nio.file.Files
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -18,6 +20,8 @@ class FceummSession(
     private val output: NesOutput,
     initiallyPaused: Boolean,
     importRom: () -> File,
+    private val lockstep: NesLockstep? = null,
+    private val appVersion: Int = 0,
     onError: (Throwable) -> Unit,
 ) : NesSession {
     @Volatile private var stopped = false
@@ -34,6 +38,7 @@ class FceummSession(
             } catch (failure: LinkageError) {
                 if (!stopped) onError(failure)
             } finally {
+                lockstep?.close()
                 output.onClosed()
             }
         }
@@ -61,6 +66,7 @@ class FceummSession(
 
     override fun stop() {
         stopped = true
+        lockstep?.close()
     }
 
     private fun runCore(context: Context, importRom: () -> File) {
@@ -68,47 +74,76 @@ class FceummSession(
         check(library.isFile) { "FCEUmm requiere un dispositivo ARM64." }
         val rom = importRom()
         if (stopped) return
-        var frameInput = 0
+        lockstep?.verify(LanIdentity(appVersion, library.sha256(), rom.sha256()))
+        val scratch = lockstep?.let { Files.createTempDirectory(context.cacheDir.toPath(), "lan-core-").toFile() }
+        var frameInput = NesInputs(0, 0)
         val frontend = object : LibretroFrontend {
-            override val systemDirectory = File(context.filesDir, "system").apply { mkdirs() }.path
-            override val saveDirectory = File(context.filesDir, "saves").apply { mkdirs() }.path
+            override val systemDirectory = File(scratch ?: context.filesDir, "system").apply { mkdirs() }.path
+            override val saveDirectory = File(scratch ?: context.filesDir, "saves").apply { mkdirs() }.path
 
             override fun onVideoFrame(frame: VideoFrame) =
                 output.onVideo(frame.width, frame.height, frame.pixels)
 
             override fun onAudio(samples: ShortArray, frames: Int) = output.onAudio(samples, frames)
 
-            override fun inputState(port: Int, device: Int, index: Int, id: Int): Short =
-                if (port == 0 && device == Device.JOYPAD && index == 0 &&
-                    id in 0..15 && (frameInput and (1 shl id)) != 0
-                ) 1 else 0
-        }
-        LibretroCore(library.path, frontend).use { core ->
-            core.loadGame(rom.path)
-            core.setControllerPortDevice(0, Device.JOYPAD)
-            val timing = core.avInfo.timing
-            check(timing.fps.isFinite() && timing.fps > 0)
-            val frameNanos = (1_000_000_000.0 / timing.fps).roundToLong()
-            output.onAudioStart(timing.sampleRate.roundToInt())
-            var deadline = System.nanoTime()
-            while (!stopped) {
-                if (paused) {
-                    output.onPause()
-                    while (paused && !stopped) Thread.sleep(16)
-                    if (stopped) break
-                    output.onResume()
-                    deadline = System.nanoTime()
+            override fun inputState(port: Int, device: Int, index: Int, id: Int): Short {
+                if (device != Device.JOYPAD || index != 0 || id !in 0..15) return 0
+                val mask = when (port) {
+                    0 -> frameInput.player1
+                    1 -> frameInput.player2
+                    else -> 0
                 }
-                frameInput = inputMask
-                core.run()
-                deadline += frameNanos
-                val remaining = deadline - System.nanoTime()
-                if (remaining > 0) {
-                    Thread.sleep(remaining / 1_000_000, (remaining % 1_000_000).toInt())
-                } else if (remaining < -frameNanos) {
-                    deadline = System.nanoTime()
-                }
+                return if ((mask and (1 shl id)) != 0) 1 else 0
             }
         }
+        try {
+            LibretroCore(library.path, frontend).use { core ->
+                core.loadGame(rom.path)
+                core.setControllerPortDevice(0, Device.JOYPAD)
+                if (lockstep != null) core.setControllerPortDevice(1, Device.JOYPAD)
+                val timing = core.avInfo.timing
+                check(timing.fps.isFinite() && timing.fps > 0)
+                val frameNanos = (1_000_000_000.0 / timing.fps).roundToLong()
+                output.onAudioStart(timing.sampleRate.roundToInt())
+                var deadline = System.nanoTime()
+                while (!stopped) {
+                    if (paused && lockstep == null) {
+                        output.onPause()
+                        while (paused && !stopped) Thread.sleep(16)
+                        if (stopped) break
+                        output.onResume()
+                        deadline = System.nanoTime()
+                    }
+                    if (lockstep?.shouldCheckState() == true) {
+                        val state = core.saveState() ?: throw LanProtocolException("FCEUmm no pudo guardar el estado de la partida.")
+                        lockstep.verifyState(MessageDigest.getInstance("SHA-256").digest(state))
+                    }
+                    frameInput = lockstep?.advance(inputMask) ?: NesInputs(inputMask, 0)
+                    core.run()
+                    deadline += frameNanos
+                    val remaining = deadline - System.nanoTime()
+                    if (remaining > 0) {
+                        Thread.sleep(remaining / 1_000_000, (remaining % 1_000_000).toInt())
+                    } else if (remaining < -frameNanos) {
+                        deadline = System.nanoTime()
+                    }
+                }
+            }
+        } finally {
+            scratch?.deleteRecursively()
+        }
     }
+}
+
+private fun File.sha256(): ByteArray {
+    val digest = MessageDigest.getInstance("SHA-256")
+    inputStream().use { stream ->
+        val bytes = ByteArray(8192)
+        while (true) {
+            val count = stream.read(bytes)
+            if (count == -1) break
+            digest.update(bytes, 0, count)
+        }
+    }
+    return digest.digest()
 }

@@ -23,9 +23,10 @@ Objetivo inicial: Android.
 ## Estado actual
 
 - **Funciona**: NES local con FCEUmm, probado en un Android real. La app incluye vídeo, audio, controles multitáctiles e importación privada desde `.nes`, `.zip` y `.rar`.
-- **Falta**: implementar NES en LAN con lockstep y validarlo en dos Android reales durante al menos 30 minutos continuos sin cortes ni desincronización. Sigue pendiente confirmar en teléfono los casos instrumentados de RAR4 y RAR5.
+- **Implementado en LAN**: salas con descubrimiento NSD e IP manual, compatibilidad de app, core y ROM, lockstep TCP para dos jugadores, detección de desincronización y reconexión a la última sala con la ROM local.
+- **Falta**: validar NES en LAN con lockstep en dos Android reales durante al menos 30 minutos continuos sin cortes ni desincronización. Sigue pendiente confirmar en teléfono los casos instrumentados de RAR4 y RAR5.
 - **Problemas conocidos**: el APK actual incluye FCEUmm solo para ARM64.
-- **Siguiente paso**: comprobar que dos dispositivos que ejecutan la misma ROM con las mismas entradas mantienen un estado idéntico cuadro a cuadro. Usar ese resultado para implementar el intercambio de entradas en LAN.
+- **Siguiente paso**: probar el descubrimiento, la conexión por IP, la reconexión y una partida de 30 minutos entre dos teléfonos ARM64, incluyendo una desconexión provocada.
 
 ## Comandos de compilación y prueba
 - Compilar debug: `./gradlew assembleDebug` (en Windows: `.\gradlew.bat assembleDebug`)
@@ -85,7 +86,7 @@ o local.properties, ni crear releases sin que yo lo pida.
 
 ### Etapa actual — NES en LAN
 
-> Lee AGENTS.md y retoma NES en LAN. Comprueba primero el determinismo de FCEUmm con la misma ROM y las mismas entradas cuadro a cuadro en dos Android. Implementa lockstep en LAN, manteniendo el core en su hilo dedicado, y prueba una partida de al menos 30 minutos continuos sin cortes ni desincronización en dos dispositivos reales. Registra qué se validó y qué quedó pendiente en el PR. Avanza a SNES solo después de completar esta validación.
+> Lee AGENTS.md y retoma NES en LAN. En dos Android ARM64 con la misma ROM, prueba descubrimiento NSD, conexión por IP, reconexión y ambos controles. Verifica el rechazo de ROMs distintas y una desconexión provocada. Juega al menos 30 minutos continuos sin cortes ni desincronización. Registra qué se validó y qué quedó pendiente en el PR. Avanza a SNES solo después de completar esta validación.
 
 ## Licencias de cores y librerías
 - `me.zhanghai.android.libarchive:library:1.1.6`: [Apache-2.0 para el enlace Java/JNI](https://central.sonatype.com/artifact/me.zhanghai.android.libarchive/library). El motor nativo usa principalmente [BSD-2-Clause, con excepciones por archivo](https://github.com/libarchive/libarchive/blob/master/COPYING).
