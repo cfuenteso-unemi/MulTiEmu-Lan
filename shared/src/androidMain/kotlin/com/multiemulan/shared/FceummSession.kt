@@ -124,11 +124,17 @@ class FceummSession(
                         deadline = System.nanoTime()
                     }
                     if (lockstep?.shouldCheckState() == true) {
+                        val start = System.nanoTime()
                         val state = core.saveState() ?: throw LanProtocolException("${coreSpec.title} no pudo guardar el estado de la partida.")
-                        lockstep.verifyState(MessageDigest.getInstance("SHA-256").digest(state))
+                        val saved = System.nanoTime()
+                        val digest = MessageDigest.getInstance("SHA-256").digest(state)
+                        val hashed = System.nanoTime()
+                        lockstep.verifyState(digest)
+                        output.onLanCheckpoint(lockstep.sampleRttNanos(), saved - start, hashed - saved)
                     }
                     frameInput = lockstep?.advance(inputMask) ?: NesInputs(inputMask, 0)
                     core.run()
+                    if (lockstep != null) output.onLanFrame(lockstep.inputWaitNanos)
                     deadline += frameNanos
                     val remaining = deadline - System.nanoTime()
                     if (remaining > 0) {

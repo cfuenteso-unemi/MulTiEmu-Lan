@@ -1,5 +1,7 @@
 package com.multiemulan.shared
 
+import kotlin.time.TimeSource
+
 const val LAN_PORT = 35420
 
 interface LanChannel {
@@ -57,9 +59,27 @@ class NesLockstep(private val channel: LanChannel, val isHost: Boolean) {
         }
     }
 
+    var inputWaitNanos = 0L
+        private set
+
+    fun sampleRttNanos(): Long {
+        val token = frame.toBytes()
+        fun echo() = channel.send(channel.receive(token.size))
+        if (!isHost) echo()
+        val start = TimeSource.Monotonic.markNow()
+        val reply = exchange(token)
+        val elapsed = start.elapsedNow().inWholeNanoseconds
+        if (!reply.contentEquals(token)) throw LanProtocolException("Eco TCP inesperado.")
+        if (isHost) echo()
+        return elapsed
+    }
+
     fun advance(buttons: Int): NesInputs {
         require(buttons in 0..0xffff)
-        val peer = exchange((frame + local.size).toBytes() + buttons.toBytes())
+        channel.send((frame + local.size).toBytes() + buttons.toBytes())
+        val start = TimeSource.Monotonic.markNow()
+        val peer = channel.receive(8)
+        inputWaitNanos = start.elapsedNow().inWholeNanoseconds
         val incoming = peer.readInt(4)
         if (peer.readInt(0) != frame + local.size || incoming !in 0..0xffff) {
             throw LanProtocolException("Desincronización de entradas en el fotograma $frame.")

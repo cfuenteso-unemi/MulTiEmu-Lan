@@ -186,7 +186,14 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         if (pending != null) {
-                            TextButton(onClick = ::stopLan) { Text("Salir de LAN") }
+                            Row {
+                                TextButton(onClick = ::stopLan) { Text("Salir de LAN") }
+                                game?.let { output ->
+                                    TextButton(onClick = { output.showMetrics = !output.showMetrics }) {
+                                        Text(if (output.showMetrics) "Ocultar métricas" else "Ver métricas")
+                                    }
+                                }
+                            }
                         } else if (flow.mode == GameMode.LOCAL) {
                             TextButton(onClick = ::stopGame) { Text("Volver al menú") }
                         }
@@ -251,7 +258,13 @@ class MainActivity : ComponentActivity() {
                         }
                         val current = game
                         current?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        NesVideo(current?.frame, Modifier.weight(1f).fillMaxWidth())
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            NesVideo(current?.frame, Modifier.matchParentSize())
+                            if (flow.mode == GameMode.LAN && current?.showMetrics == true) {
+                                Text(current.metrics, Modifier.background(Color.Black), color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                        }
                         if (current != null && current.error == null) {
                             NesControls(checkNotNull(flow.selected).core.console) { button, down ->
                                 if (game === current) {
@@ -471,7 +484,7 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         player = if (isHost) 1 else 2
         lanStatus = null
-        val output = GameOutput {}
+        val output = GameOutput("${selected.core.console.label} P$player") {}
         game = output
         @Suppress("DEPRECATION")
         val version = packageManager.getPackageInfo(packageName, 0).versionCode
@@ -638,11 +651,46 @@ private fun File.copyAtomicallyTo(destination: File) {
     }
 }
 
-private class GameOutput(private val cleanup: () -> Unit) : NesOutput {
+private class GameOutput(private val lanLabel: String? = null, private val cleanup: () -> Unit) : NesOutput {
     var frame by mutableStateOf<ImageBitmap?>(null)
         private set
     var error by mutableStateOf<String?>(null)
+    var showMetrics by mutableStateOf(false)
+    var metrics by mutableStateOf("RTT — | Jitter — | D — | Underruns —")
+        private set
     private var audio: AudioTrack? = null
+    private var rttNanos = -1L
+    private var jitterNanos = -1L
+    private var saveNanos = 0L
+    private var hashNanos = 0L
+    private var framesPlayed = 0L
+    private var windowWait = 0L
+    private var maxWait = 0L
+    private var partialWrites = 0L
+    private var droppedSamples = 0L
+
+    override fun onLanCheckpoint(rtt: Long, save: Long, hash: Long) {
+        if (rttNanos >= 0) jitterNanos = kotlin.math.abs(rtt - rttNanos)
+        rttNanos = rtt
+        saveNanos = save
+        hashNanos = hash
+    }
+
+    override fun onLanFrame(waitNanos: Long) {
+        windowWait += waitNanos
+        maxWait = maxOf(maxWait, waitNanos)
+        framesPlayed++
+        if (framesPlayed % 60 != 0L) return
+        fun ms(ns: Long) = "%.2f".format(java.util.Locale.ROOT, ns / 1e6)
+        val jitter = if (jitterNanos < 0) "—" else ms(jitterNanos)
+        val underruns = audio?.underrunCount ?: 0
+        metrics = "RTT ${ms(rttNanos)} | Jitter $jitter | D ${ms(windowWait / 60)} | Underruns $underruns"
+        android.util.Log.i("LanMetrics", "$lanLabel frame=$framesPlayed $metrics (ms) " +
+            "waitMaxMs=${ms(maxWait)} saveMs=${ms(saveNanos)} sha256Ms=${ms(hashNanos)} " +
+            "partialWrites=$partialWrites droppedSamples=$droppedSamples")
+        windowWait = 0
+        maxWait = 0
+    }
 
     override fun onVideo(width: Int, height: Int, argb: IntArray) {
         frame = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
@@ -673,6 +721,10 @@ private class GameOutput(private val cleanup: () -> Unit) : NesOutput {
 
     override fun onAudio(samples: ShortArray, frames: Int) {
         val written = audio?.write(samples, 0, frames * 2, AudioTrack.WRITE_NON_BLOCKING)
+        if (lanLabel != null && written != null && written in 0 until frames * 2) {
+            partialWrites++
+            droppedSamples += frames * 2 - written
+        }
         check(written == null || written >= 0) { "Error de reproducción de audio ($written)." }
     }
 
