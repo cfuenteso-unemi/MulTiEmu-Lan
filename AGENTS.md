@@ -4,7 +4,7 @@
 Multiemulador multiplataforma (Kotlin Multiplatform) sobre cores libretro, enfocado en multijugador LAN.
 Objetivo inicial: Android.
 
-MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público y vocación de software libre. RetroArch es una referencia para el modelo de frontend con cores libretro. Cada core y biblioteca conserva sus propios términos de licencia.
+MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público. El código propio se publica bajo [GPLv3](LICENSE.md). RetroArch es una referencia para el modelo de frontend con cores libretro. Cada core y biblioteca conserva sus propios términos de licencia.
 
 ## Arquitectura
 - `:shared`: módulo KMP (`com.android.kotlin.multiplatform.library`).
@@ -28,6 +28,7 @@ MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público
 - **Implementado en LAN**: salas con descubrimiento NSD e IP manual, compatibilidad de app, core y ROM, lockstep TCP para dos jugadores, detección de desincronización y reconexión a la última sala con la ROM local.
 - **Validación parcial**: NES en LAN funcionó entre un teléfono Android y un emulador, según la prueba reportada. La validación de 30 minutos continuos sin cortes ni desincronización entre dos teléfonos Android reales sigue pendiente, al igual que los casos instrumentados de RAR4 y RAR5 en teléfono.
 - **Problemas conocidos**: el APK actual incluye FCEUmm solo para ARM64.
+- **Etapa 3**: Snes9x elegido para SNES. La descarga bajo demanda, el soporte SNES y sus pruebas quedan pendientes de la validación de NES LAN.
 - **Siguiente paso**: probar el descubrimiento, la conexión por IP, la reconexión y una partida de 30 minutos entre dos teléfonos ARM64, incluyendo una desconexión provocada.
 
 ## Preparación de la etapa 3 — SNES local y LAN
@@ -35,9 +36,11 @@ MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público
 - Mantener NSD, conexión por IP y lockstep TCP comunes a ambas consolas. Separar el protocolo y la sesión de los perfiles de consola, que definen core, extensiones y controles. Verificar consola, core y ROM al conectar y conservar el juego NES existente.
 - Admitir `.sfc` y `.smc` sueltos y dentro de ZIP o RAR. Reutilizar los límites de extracción, el almacenamiento privado y el selector cuando haya varias ROMs.
 - Añadir X, Y, L y R con multitáctil junto a los controles existentes. Adaptar el vídeo y los controles al espacio disponible en vertical, horizontal y ventanas redimensionables. Comprobar áreas táctiles, insets y que se pueda pulsar una dirección y varios botones a la vez.
-- Validar el core elegido para `arm64-v8a` y `x86_64`, con versiones del core compatibles y una prueba de determinismo entre ABI antes de validar LAN. El protocolo actual compara el hash del binario del core. Para cruzar ABI, identificarlos por una revisión y configuración comunes verificables, sin quitar la comprobación periódica del estado.
-- Elegir el core y revisar la distribución antes de integrarlo. El repositorio no declara una licencia general en un archivo `LICENSE`. [Snes9x](https://github.com/snes9xgit/snes9x/blob/master/LICENSE) restringe el uso comercial. [bsnes](https://docs.libretro.com/library/bsnes/) y [Mesen](https://github.com/libretro/MesenCE) son candidatos GPLv3. Verificar la revisión del port, las dos ABI y la compatibilidad de la distribución conjunta con FCEUmm antes de elegir.
-- Tras completar la validación de NES LAN y acordar el core, verificar primero SNES local en Android real. Luego probar SNES LAN con controles de ambos jugadores, rechazo de versiones o ROMs incompatibles y 30 minutos continuos sin cortes ni desincronización.
+- Descargar Snes9x exclusivamente a petición del usuario y después de mostrar su licencia no comercial. Usar HTTPS y el Buildbot oficial de Libretro para [arm64-v8a](https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/) o [x86_64](https://buildbot.libretro.com/nightly/android/latest/x86_64/), según la ABI del proceso. Guardar el core en almacenamiento privado, fuera del APK, las releases y el repositorio.
+- Antes de cargar el core, verificar la descarga y el binario esperado. Verificar la firma con una clave oficial de confianza si se confirma el mecanismo del Buildbot. Validar límites del ZIP, nombre del archivo, formato ELF y ABI. Registrar SHA-256 del binario y explicar fallos de red, verificación, almacenamiento o arquitectura. Un hash calculado tras descargar identifica el binario; la autenticidad requiere una firma o un hash de referencia confiable.
+- En LAN con la misma ABI, comparar el SHA-256 de los cores y explicar cualquier diferencia. Entre ARM64 y x86_64, comparar la versión del core y verificar la revisión y configuración de compilación cuando estén disponibles. Comparar el estado inicial y los estados periódicos, y detener la partida con un aviso si divergen.
+- Snes9x es el core elegido para priorizar la LAN local. Su [licencia no comercial](https://github.com/snes9xgit/snes9x/blob/master/LICENSE) implica que no es software libre. La compatibilidad con GPL no está confirmada. Revisar los términos aplicables de los componentes antes de distribuir una versión con esta integración.
+- Tras completar la validación de NES LAN, verificar primero SNES local en Android real. Luego probar SNES LAN con controles de ambos jugadores, rechazo de versiones o ROMs incompatibles y 30 minutos continuos sin cortes ni desincronización.
 
 ## Comandos de compilación y prueba
 - Compilar debug: `./gradlew assembleDebug` (en Windows: `.\gradlew.bat assembleDebug`)
@@ -97,9 +100,10 @@ o local.properties, ni crear releases sin que yo lo pida.
 
 ### Etapa actual — NES en LAN
 
-> Lee AGENTS.md y retoma NES en LAN. En dos Android ARM64 con la misma ROM, prueba descubrimiento NSD, conexión por IP, reconexión y ambos controles. Verifica el rechazo de ROMs distintas y una desconexión provocada. Juega al menos 30 minutos continuos sin cortes ni desincronización. Registra qué se validó y qué quedó pendiente en el PR. La prueba entre teléfono y emulador ya está registrada. Tras completar los 30 minutos entre dos teléfonos reales y acordar el core, sigue «Preparación de la etapa 3 — SNES local y LAN».
+> Lee AGENTS.md y retoma NES en LAN. En dos Android ARM64 con la misma ROM, prueba descubrimiento NSD, conexión por IP, reconexión y ambos controles. Verifica el rechazo de ROMs distintas y una desconexión provocada. Juega al menos 30 minutos continuos sin cortes ni desincronización. Registra qué se validó y qué quedó pendiente en el PR. La prueba entre teléfono y emulador ya está registrada. Tras completar los 30 minutos entre dos teléfonos reales, sigue «Preparación de la etapa 3 — SNES local y LAN».
 
 ## Licencias de cores y librerías
+- Snes9x (previsto como descarga opcional): [licencia no comercial](https://github.com/snes9xgit/snes9x/blob/master/LICENSE). Compatibilidad con GPL sin confirmar.
 - `me.zhanghai.android.libarchive:library:1.1.6`: [Apache-2.0 para el enlace Java/JNI](https://central.sonatype.com/artifact/me.zhanghai.android.libarchive/library). El motor nativo usa principalmente [BSD-2-Clause, con excepciones por archivo](https://github.com/libarchive/libarchive/blob/master/COPYING).
 - `dev.kotlinds:libretro-kmp:0.1.2`: Apache-2.0, según el POM del artefacto y el [repositorio](https://github.com/kotlinds/libretro-kmp).
 - `FCEUmm` (`libfceumm_libretro_android.so`): GPLv2 (libretro / FCEUX).
