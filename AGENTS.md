@@ -67,33 +67,25 @@ o local.properties, ni crear releases sin que yo lo pida.
 
 ### Retomar
 
-```text
-Lee AGENTS.md. Revisa git status, las ramas y los PR abiertos. Resume qué funciona, qué está pendiente y qué bloqueos hay. Propón un plan breve antes de cambiar nada.
-```
+> Lee `AGENTS.md`. Revisa `git status`, las ramas y los PR abiertos.
+> Resume qué funciona, qué queda pendiente y qué bloqueos hay.
+> Propón un plan breve antes de cambiar nada.
 
 ### Nueva función
 
-```text
-Lee AGENTS.md. Parte de main actualizado y crea una rama feat/... para esta función. Impleméntala, verifica el resultado según «Compilación rápida» y abre el PR hacia main siguiendo el flujo por tarea.
-```
+> Lee AGENTS.md. Parte de main actualizado y crea una rama feat/... para esta función. Impleméntala, verifica el resultado según «Compilación rápida» y abre el PR hacia main siguiendo el flujo por tarea.
 
 ### Corregir error
 
-```text
-Lee AGENTS.md. Parte de main actualizado y crea una rama con prefijo fix/. Reproduce el error, explica la causa, corrígelo y verifica que el caso original funciona. Aplica «Compilación rápida» y sigue el flujo por tarea.
-```
+> Lee AGENTS.md. Parte de main actualizado y crea una rama con prefijo fix/. Reproduce el error, explica la causa, corrígelo y verifica que el caso original funciona. Aplica «Compilación rápida» y sigue el flujo por tarea.
 
 ### Release
 
-```text
-Lee AGENTS.md y sigue la sección «Releases». Comprueba que el APK corresponde al commit y a la versión que se va a publicar. Si hace falta compilarlo, aplica «Compilación rápida».
-```
+> Lee AGENTS.md y sigue la sección «Releases». Comprueba que el APK corresponde al commit y a la versión que se va a publicar. Si hace falta compilarlo, aplica «Compilación rápida».
 
 ### Etapa actual — NES en LAN
 
-```text
-Lee AGENTS.md y retoma NES en LAN. Comprueba primero el determinismo de FCEUmm con la misma ROM y las mismas entradas cuadro a cuadro en dos Android. Implementa lockstep en LAN, manteniendo el core en su hilo dedicado, y prueba una partida de al menos 30 minutos continuos sin cortes ni desincronización en dos dispositivos reales. Registra qué se validó y qué quedó pendiente en el PR. Avanza a SNES solo después de completar esta validación.
-```
+> Lee AGENTS.md y retoma NES en LAN. Comprueba primero el determinismo de FCEUmm con la misma ROM y las mismas entradas cuadro a cuadro en dos Android. Implementa lockstep en LAN, manteniendo el core en su hilo dedicado, y prueba una partida de al menos 30 minutos continuos sin cortes ni desincronización en dos dispositivos reales. Registra qué se validó y qué quedó pendiente en el PR. Avanza a SNES solo después de completar esta validación.
 
 ## Licencias de cores y librerías
 - `me.zhanghai.android.libarchive:library:1.1.6`: [Apache-2.0 para el enlace Java/JNI](https://central.sonatype.com/artifact/me.zhanghai.android.libarchive/library). El motor nativo usa principalmente [BSD-2-Clause, con excepciones por archivo](https://github.com/libarchive/libarchive/blob/master/COPYING).
