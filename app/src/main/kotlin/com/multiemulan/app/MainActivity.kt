@@ -1,5 +1,25 @@
 package com.multiemulan.app
 
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import android.view.KeyEvent
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.*
 import android.graphics.Bitmap
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -133,74 +153,59 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            MaterialTheme {
-                Surface(Modifier.fillMaxSize()) {
-                    Column(
-                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+            MaterialTheme(colorScheme = lightColorScheme(primary = Blue, surface = Color.White,
+                onSurface = Ink, secondary = Blue, surfaceContainerHigh = Color.White)) {
+                val output = game
+                if (output != null) PlayScreen(output) else BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val homeHeight = maxHeight * .85f
+                    Waves()
+                    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                        .verticalScroll(rememberScrollState()).padding(12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                enabled = !importing && !managingCore && selection == null && pending == null,
-                                onClick = { selectRom.launch(arrayOf("*/*")) },
-                            ) { Text(if (importing) "Importando…" else "Elegir ROM") }
-                            TextButton(enabled = pending == null && !importing && selection == null,
-                                onClick = { showCores = true }) { Text("Cores") }
-                        }
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val ready = !importing && !managingCore && selection == null && pending == null
+                        val pick = { selectRom.launch(arrayOf("*/*")) }
+                        Home(flow.menuGame, ready, importing, homeHeight, if (pending == null) "Local · P1" else "LAN · Conectando",  ::lanMenu, pick,
+                            { if (flow.menuGame == null) pick() else browseLan() },
+                            { settings = true }, { showCores = true }, { flow.menuGame?.let(::startLocal) })
+                        if (settings) SettingsDialog(false) { settings = false }
+                        if (lanMenuOpen) AlertDialog(shape = RoundedCornerShape(32.dp), containerColor = Color.White, onDismissRequest = { lanMenuOpen = false },
+                            title = { Text("Sala LAN") }, text = { Text(flow.selected?.name.orEmpty()) },
+                            confirmButton = { Pill("Crear sala P1") { lanMenuOpen = false; startLan(true, null) } },
+                            dismissButton = { Pill("Unirse P2") { lanMenuOpen = false; browseLan() } })
                         if (showCores) CoreManager()
                         confirmCore?.let { core ->
                             AlertDialog(
+            shape = RoundedCornerShape(32.dp), containerColor = Color.White,
                                 onDismissRequest = { confirmCore = null },
                                 title = { Text(core.title) },
                                 text = { Text("Licencia no comercial. Se descargará del Buildbot oficial de Libretro para ${coreStore.abi} y se verificará su firma.") },
                                 confirmButton = {
-                                    TextButton(onClick = {
+                                    GlassAction(onClick = {
                                         confirmCore = null
                                         manageCore(core, remove = false)
                                     }) { Text("Aceptar y descargar") }
                                 },
                                 dismissButton = {
-                                    TextButton(onClick = { confirmCore = null }) { Text("Cancelar") }
+                                    GlassAction(onClick = { confirmCore = null }) { Text("Cancelar") }
                                 },
                             )
                         }
                         BackHandler(enabled = !showRooms && flow.mode != GameMode.MENU) {
                             if (pending != null) stopLan() else stopGame()
                         }
-                        if (flow.mode == GameMode.LAN) {
-                            Text("${flow.selected?.core?.console?.label} LAN · Jugador $player")
-                        }
                         val menuGame = flow.menuGame
-                        if (!importing && !managingCore && selection == null && pending == null) {
-                            if (menuGame != null) {
-                                Text("${menuGame.core.console.label} · ${menuGame.name}")
-                                Button(onClick = { startLocal(menuGame) }) { Text("Jugar local") }
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    TextButton(onClick = { startLan(true, null) }) { Text("Crear sala LAN") }
-                                    TextButton(onClick = ::browseLan) { Text("Unirme") }
-                                }
-                            }
-                            if (reconnectAvailable && flow.mode == GameMode.MENU) {
-                                TextButton(onClick = ::reconnectLan) { Text("Reconectar") }
-                            }
+                        if (ready && reconnectAvailable && flow.mode == GameMode.MENU) {
+                                GlassAction(onClick = ::reconnectLan) { Text("Reconectar") }
                         }
                         if (pending != null) {
-                            Row {
-                                TextButton(onClick = ::stopLan) { Text("Salir de LAN") }
-                                game?.let { output ->
-                                    TextButton(onClick = { output.showMetrics = !output.showMetrics }) {
-                                        Text(if (output.showMetrics) "Ocultar métricas" else "Ver métricas")
-                                    }
-                                }
-                            }
-                        } else if (flow.mode == GameMode.LOCAL) {
-                            TextButton(onClick = ::stopGame) { Text("Volver al menú") }
+                            Pill("Salir de LAN", ::stopLan)
                         }
                         lanStatus?.let { Text(it) }
                         lanError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         if (showRooms) {
                             AlertDialog(
+            shape = RoundedCornerShape(32.dp), containerColor = Color.White,
                                 onDismissRequest = ::stopBrowsing,
                                 title = { Text("Salas en LAN") },
                                 text = {
@@ -214,7 +219,7 @@ class MainActivity : ComponentActivity() {
                                         if (rooms.isEmpty()) Text("Buscando salas en la red local…")
                                         LazyColumn(Modifier.heightIn(max = 160.dp)) {
                                             items(rooms) { room ->
-                                                TextButton(
+                                                GlassAction(
                                                     enabled = room.console == menuGame?.core?.console,
                                                     onClick = { startLan(false, room.address) },
                                                 ) {
@@ -226,25 +231,26 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 confirmButton = {
-                                    TextButton(
+                                    GlassAction(
                                         enabled = validIp(address.trim()),
                                         onClick = { startLan(false, address.trim()) },
                                     ) { Text("Unirse por IP") }
                                 },
                                 dismissButton = {
-                                    TextButton(onClick = ::stopBrowsing) { Text("Cerrar") }
+                                    GlassAction(onClick = ::stopBrowsing) { Text("Cerrar") }
                                 },
                             )
                         }
                         importError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         selection?.let { batch ->
                             AlertDialog(
+            shape = RoundedCornerShape(32.dp), containerColor = Color.White,
                                 onDismissRequest = ::discardSelection,
                                 title = { Text("Elige una ROM") },
                                 text = {
                                     LazyColumn(Modifier.heightIn(max = 280.dp)) {
                                         items(batch.options) { rom ->
-                                            TextButton(
+                                            GlassAction(
                                                 onClick = { openRom(batch, rom) },
                                                 modifier = Modifier.fillMaxWidth(),
                                             ) { Text(rom.name) }
@@ -252,26 +258,9 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 confirmButton = {
-                                    TextButton(onClick = ::discardSelection) { Text("Cancelar") }
+                                    GlassAction(onClick = ::discardSelection) { Text("Cancelar") }
                                 },
                             )
-                        }
-                        val current = game
-                        current?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            NesVideo(current?.frame, Modifier.matchParentSize())
-                            if (flow.mode == GameMode.LAN && current?.showMetrics == true) {
-                                Text(current.metrics, Modifier.background(Color.Black), color = Color.White,
-                                    style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                            }
-                        }
-                        if (current != null && current.error == null) {
-                            NesControls(checkNotNull(flow.selected).core.console) { button, down ->
-                                if (game === current) {
-                                    if (down) pressed.add(button) else pressed.remove(button)
-                                    session?.setButtons(pressed)
-                                }
-                            }
                         }
                     }
                 }
@@ -283,6 +272,7 @@ class MainActivity : ComponentActivity() {
     private fun CoreManager() {
         val links = LocalUriHandler.current
         AlertDialog(
+            shape = RoundedCornerShape(32.dp), containerColor = Color.White,
             onDismissRequest = { showCores = false },
             title = { Text("Gestor de cores") },
             text = {
@@ -291,7 +281,7 @@ class MainActivity : ComponentActivity() {
                         val info = cores[core]
                         Text("${core.console.label} · ${core.title}")
                         Text(core.architectures.joinToString())
-                        TextButton(onClick = { links.openUri(core.licenseUrl) }) { Text(core.license) }
+                        GlassAction(onClick = { links.openUri(core.licenseUrl) }) { Text(core.license) }
                         if (info != null) {
                             Text("Versión ${info.version}")
                             Text("SHA-256 ${info.sha256}", style = MaterialTheme.typography.bodySmall)
@@ -300,12 +290,12 @@ class MainActivity : ComponentActivity() {
                             Text(if (coreStore.abi in core.architectures) "Incluido en el APK" else "No disponible para ${coreStore.abi}")
                         } else {
                             Row {
-                                TextButton(
+                                GlassAction(
                                     enabled = !managingCore && coreStore.abi in core.architectures,
                                     onClick = { confirmCore = core },
                                 ) { Text(if (info == null) "Descargar" else "Actualizar") }
                                 if (info != null) {
-                                    TextButton(enabled = !managingCore, onClick = { manageCore(core, remove = true) }) {
+                                    GlassAction(enabled = !managingCore, onClick = { manageCore(core, remove = true) }) {
                                         Text("Borrar")
                                     }
                                 }
@@ -323,8 +313,115 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showCores = false }) { Text("Cerrar") } },
+            confirmButton = { GlassAction(onClick = { showCores = false }) { Text("Cerrar") } },
         )
+    }
+
+    private var quick by mutableStateOf(false)
+    private var settings by mutableStateOf(false)
+    private var lanMenuOpen by mutableStateOf(false)
+    private var opacity by mutableFloatStateOf(0.78f)
+    private var metrics by mutableStateOf(false)
+    private val keys = mutableMapOf<Int, NesButton>()
+    private fun lanMenu() {
+        if (flow.menuGame == null) selectRom.launch(arrayOf("*/*")) else lanMenuOpen = true
+    }
+
+    private fun inputs() { session?.setButtons(pressed + keys.values) }
+    private fun clearInputs() { keys.clear(); pressed.clear(); inputs() }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) clearInputs()
+    }
+
+    private fun menu(open: Boolean) {
+        clearInputs()
+        quick = open
+        if (flow.mode == GameMode.LOCAL) session?.setPaused(open || !resumed)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (game == null || currentFocus is android.widget.EditText) return super.dispatchKeyEvent(event)
+        val down = event.action == KeyEvent.ACTION_DOWN
+        if (!down && event.action != KeyEvent.ACTION_UP) return super.dispatchKeyEvent(event)
+        if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            if (down && event.repeatCount == 0) menu(!quick)
+            return true
+        }
+        if (quick) return super.dispatchKeyEvent(event)
+        val button = keyButtons[event.keyCode] ?: return super.dispatchKeyEvent(event)
+        if (event.repeatCount == 0) {
+            if (down) keys[event.keyCode] = button else keys.remove(event.keyCode)
+            inputs()
+        }
+        return true
+    }
+
+    @Composable
+    private fun PlayScreen(output: GameOutput) {
+        DisposableEffect(Unit) {
+            val bars = WindowCompat.getInsetsController(window, window.decorView)
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+            onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
+        }
+        BackHandler { menu(!quick) }
+        BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
+            val landscape = maxWidth > maxHeight
+            val controlsHeight = minOf(220.dp, maxHeight * (if (landscape) .74f else .45f))
+            NesVideo(output.frame, Modifier.fillMaxSize().padding(bottom = if (landscape) 0.dp else controlsHeight))
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                if (!quick) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(controlsHeight)
+                    .graphicsLayer { alpha = opacity }) {
+                    Controller(checkNotNull(flow.selected).core.console) { button, down ->
+                        if (down) pressed.add(button) else pressed.remove(button)
+                        inputs()
+                    }
+                }
+                TextButton(onClick = { menu(true) }, modifier = Modifier.align(Alignment.TopEnd)
+                    .semantics { contentDescription = "Menú de juego" }.size(48.dp).padding(2.dp).background(Ink.copy(alpha=.65f), CircleShape).border(1.dp, Cyan, CircleShape)) {
+                    Text("Ⅱ", color = Color.White)
+                }
+                if (metrics && flow.mode == GameMode.LAN) Text(output.metrics, Modifier.padding(end=72.dp)
+                    .background(Color.White.copy(alpha=.88f), CircleShape).padding(horizontal=8.dp),
+                    style=MaterialTheme.typography.labelSmall)
+            }
+        }
+        if (quick) SettingsDialog(true) { menu(false) }
+    }
+
+    @Composable
+    private fun SettingsDialog(inGame: Boolean, dismiss: () -> Unit) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = dismiss,
+            properties = androidx.compose.ui.window.DialogProperties(decorFitsSystemWindows = false)) {
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            Surface(shape=RoundedCornerShape(32.dp), color=Color.White,
+                modifier=Modifier.onPreviewKeyEvent { event ->
+                    if (event.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_ESCAPE) false else {
+                        if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && event.nativeKeyEvent.repeatCount == 0) dismiss()
+                        true
+                    }
+                }.focusRequester(focus).focusable()) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Text(if (inGame) "Menú de juego" else "Ajustes", style=MaterialTheme.typography.titleLarge)
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("Ver métricas", Modifier.weight(1f))
+                        Switch(metrics, { metrics = it })
+                    }
+                    Text("Opacidad de controles · ${(opacity*100).roundToInt()} %")
+                    Slider(opacity, { opacity = it }, valueRange=.2f..1f)
+                    Pill(if (inGame) "Continuar" else "Volver", dismiss)
+                    if (inGame) {
+                        GlassAction(onClick={ stopLan(); stopGame(); selectRom.launch(arrayOf("*/*")) }) { Text("Cambiar ROM") }
+                        GlassAction(onClick={ stopLan(); stopGame() }) {
+                            Text(if (flow.mode == GameMode.LAN) "Salir de la sala" else "Volver al menú")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun manageCore(core: CoreSpec, remove: Boolean) {
@@ -357,13 +454,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
-        session?.setPaused(false)
+        session?.setPaused(quick && flow.mode == GameMode.LOCAL)
     }
 
     override fun onPause() {
         resumed = false
-        pressed.clear()
-        session?.setButtons(emptySet())
+        clearInputs()
         session?.setPaused(true)
         super.onPause()
     }
@@ -523,6 +619,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopGame() {
+        quick = false
+        clearInputs()
         session?.stop()
         session = null
         game = null
@@ -655,7 +753,6 @@ private class GameOutput(private val lanLabel: String? = null, private val clean
     var frame by mutableStateOf<ImageBitmap?>(null)
         private set
     var error by mutableStateOf<String?>(null)
-    var showMetrics by mutableStateOf(false)
     var metrics by mutableStateOf("RTT — | Jitter — | D — | Underruns —")
         private set
     private var audio: AudioTrack? = null
@@ -739,7 +836,7 @@ private class GameOutput(private val lanLabel: String? = null, private val clean
 
 @Composable
 private fun NesVideo(frame: ImageBitmap?, modifier: Modifier) {
-    Canvas(modifier.background(Color.Black)) {
+    Canvas(modifier.background(Color(0xFF0D1117))) {
         if (frame != null) {
             val scale = minOf(size.width / frame.width, size.height / frame.height)
             val width = (frame.width * scale).roundToInt()
@@ -753,79 +850,6 @@ private fun NesVideo(frame: ImageBitmap?, modifier: Modifier) {
                 ),
                 filterQuality = FilterQuality.None,
             )
-        }
-    }
-}
-
-@Composable
-private fun NesControls(console: Console, onButton: (NesButton, Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            PadButton(NesButton.UP, "↑", onButton)
-            Row {
-                PadButton(NesButton.LEFT, "←", onButton)
-                PadButton(NesButton.DOWN, "↓", onButton)
-                PadButton(NesButton.RIGHT, "→", onButton)
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (console == Console.SNES) {
-                Row {
-                    PadButton(NesButton.L, "L", onButton)
-                    PadButton(NesButton.R, "R", onButton)
-                }
-                Row {
-                    PadButton(NesButton.Y, "Y", onButton)
-                    PadButton(NesButton.X, "X", onButton)
-                }
-            }
-            Row {
-                PadButton(NesButton.B, "B", onButton)
-                PadButton(NesButton.A, "A", onButton)
-            }
-            Row {
-                PadButton(NesButton.SELECT, "Select", onButton)
-                PadButton(NesButton.START, "Start", onButton)
-            }
-        }
-    }
-}
-
-@Composable
-private fun PadButton(button: NesButton, label: String, onButton: (NesButton, Boolean) -> Unit) {
-    var held by androidx.compose.runtime.remember { mutableStateOf(false) }
-    val currentCallback by androidx.compose.runtime.rememberUpdatedState(onButton)
-    Surface(
-        modifier = Modifier.padding(2.dp).sizeIn(minWidth = 44.dp, minHeight = 44.dp)
-            .pointerInput(button) {
-                try {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val down = event.changes.any { it.pressed }
-                            if (down != held) {
-                                held = down
-                                currentCallback(button, down)
-                            }
-                            event.changes.forEach { it.consume() }
-                        }
-                    }
-                } finally {
-                    if (held) {
-                        held = false
-                        currentCallback(button, false)
-                    }
-                }
-            },
-        shape = MaterialTheme.shapes.medium,
-        color = if (held) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        Box(Modifier.padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-            Text(label)
         }
     }
 }
