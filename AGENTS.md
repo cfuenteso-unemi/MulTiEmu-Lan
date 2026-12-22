@@ -4,6 +4,8 @@
 Multiemulador multiplataforma (Kotlin Multiplatform) sobre cores libretro, enfocado en multijugador LAN.
 Objetivo inicial: Android.
 
+MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público y vocación de software libre. RetroArch es una referencia para el modelo de frontend con cores libretro. Cada core y biblioteca conserva sus propios términos de licencia.
+
 ## Arquitectura
 - `:shared`: módulo KMP (`com.android.kotlin.multiplatform.library`).
   - `commonMain`: lógica compartida e interfaces puras (sin exponer tipos de `libretro-kmp`).
