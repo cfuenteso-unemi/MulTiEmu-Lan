@@ -114,34 +114,45 @@ class FceummSession(
                 check(timing.fps.isFinite() && timing.fps > 0)
                 val frameNanos = (1_000_000_000.0 / timing.fps).roundToLong()
                 output.onAudioStart(timing.sampleRate.roundToInt())
-                var deadline = System.nanoTime()
-                while (!stopped) {
-                    if (paused && lockstep == null) {
-                        output.onPause()
-                        while (paused && !stopped) Thread.sleep(16)
-                        if (stopped) break
-                        output.onResume()
-                        deadline = System.nanoTime()
+                val network = lockstep?.let { LanPipeline(it, frameNanos) }
+                var lastRtt = -1L
+                var saveTime = 0L
+                try {
+                    var deadline = System.nanoTime()
+                    while (!stopped) {
+                        if (paused && lockstep == null) {
+                            output.onPause()
+                            while (paused && !stopped) Thread.sleep(16)
+                            if (stopped) break
+                            output.onResume()
+                            deadline = System.nanoTime()
+                        }
+                        if (network != null && network.frame % 300 == 0) {
+                            val start = System.nanoTime()
+                            val state = core.saveState() ?: throw LanProtocolException("${coreSpec.title} no pudo guardar el estado de la partida.")
+                            saveTime = System.nanoTime() - start
+                            network.checkpoint(state)
+                        }
+                        frameInput = network?.advance(inputMask) ?: NesInputs(inputMask, 0)
+                        core.run()
+                        if (network != null) {
+                            val rtt = network.rtt
+                            if (rtt != lastRtt) {
+                                output.onLanCheckpoint(rtt, saveTime, network.hashTime)
+                                lastRtt = rtt
+                            }
+                            output.onLanFrame(network.waitNs, network.delayFrames)
+                        }
+                        deadline += frameNanos
+                        val remaining = deadline - System.nanoTime()
+                        if (remaining > 0) {
+                            Thread.sleep(remaining / 1_000_000, (remaining % 1_000_000).toInt())
+                        } else if (remaining < -frameNanos) {
+                            deadline = System.nanoTime()
+                        }
                     }
-                    if (lockstep?.shouldCheckState() == true) {
-                        val start = System.nanoTime()
-                        val state = core.saveState() ?: throw LanProtocolException("${coreSpec.title} no pudo guardar el estado de la partida.")
-                        val saved = System.nanoTime()
-                        val digest = MessageDigest.getInstance("SHA-256").digest(state)
-                        val hashed = System.nanoTime()
-                        lockstep.verifyState(digest)
-                        output.onLanCheckpoint(lockstep.sampleRttNanos(), saved - start, hashed - saved)
-                    }
-                    frameInput = lockstep?.advance(inputMask) ?: NesInputs(inputMask, 0)
-                    core.run()
-                    if (lockstep != null) output.onLanFrame(lockstep.inputWaitNanos)
-                    deadline += frameNanos
-                    val remaining = deadline - System.nanoTime()
-                    if (remaining > 0) {
-                        Thread.sleep(remaining / 1_000_000, (remaining % 1_000_000).toInt())
-                    } else if (remaining < -frameNanos) {
-                        deadline = System.nanoTime()
-                    }
+                } finally {
+                    network?.close()
                 }
             }
         } finally {

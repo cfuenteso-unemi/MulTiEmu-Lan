@@ -7,7 +7,7 @@ interface NesOutput {
     fun onAudioStart(sampleRate: Int)
     fun onAudio(samples: ShortArray, frames: Int)
     fun onLanCheckpoint(rtt: Long, save: Long, hash: Long) {}
-    fun onLanFrame(waitNanos: Long) {}
+    fun onLanFrame(waitNanos: Long, delayFrames: Int) {}
     fun onPause()
     fun onResume()
     fun onClosed()

@@ -6,7 +6,10 @@ import com.multiemulan.shared.LanProtocolException
 import com.multiemulan.shared.LanChannel
 import com.multiemulan.shared.NesInputs
 import com.multiemulan.shared.NesLockstep
-import java.io.EOFException
+import com.multiemulan.shared.LanPipeline
+import java.io.DataInputStream
+import java.net.ServerSocket
+import java.net.Socket
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -15,20 +18,43 @@ import org.junit.Test
 class NesLockstepTest {
     private val identity = LanIdentity(3, ByteArray(32) { 1 }, ByteArray(32) { 2 })
 
+    private fun channel(socket: Socket): LanChannel = object : LanChannel {
+        override fun send(bytes: ByteArray) = socket.getOutputStream().write(bytes)
+        override fun receive(size: Int) = ByteArray(size).also { DataInputStream(socket.getInputStream()).readFully(it) }
+        override fun close() = socket.close()
+    }
+
     @Test
-    fun bothPlayersApplySameInputsAfterTwoFrames() {
-        val guest = ScriptedPeer(1, 2, 3)
-        val host = ScriptedPeer(4, 8, 16)
-        val first = NesLockstep(guest, true)
-        val second = NesLockstep(host, false)
-        first.verify(identity)
-        second.verify(identity)
-        first.verifyState(ByteArray(32))
-        second.verifyState(ByteArray(32))
-        val firstFrames = listOf(4, 8, 16).map(first::advance)
-        val secondFrames = listOf(1, 2, 3).map(second::advance)
-        assertEquals(listOf(NesInputs(0, 0), NesInputs(0, 0), NesInputs(4, 1)), firstFrames)
-        assertEquals(firstFrames, secondFrames)
+    fun peersApplyNumberedInputsAndComparePeriodicSnapshots() {
+        ServerSocket(0).use { server ->
+            Socket("127.0.0.1", server.localPort).use { client ->
+                server.accept().use { accepted ->
+                    LanPipeline(NesLockstep(channel(accepted), true), 16_666_667).use { host ->
+                        LanPipeline(NesLockstep(channel(client), false), 16_666_667).use { guest ->
+                            repeat(604) { frame ->
+                                if (frame % 300 == 0) {
+                                    host.checkpoint(byteArrayOf(frame.toByte()))
+                                    guest.checkpoint(byteArrayOf(frame.toByte()))
+                                }
+                                val first = host.advance(if (frame < 20) frame else 0x0fff)
+                                assertEquals(first, guest.advance(if (frame < 20) frame * 2 else 0x0f55))
+                                if (frame < 22) {
+                                    val sampled = (frame - 2).coerceAtLeast(0)
+                                    assertEquals(NesInputs(sampled, sampled * 2), first)
+                                } else if (frame > 30) {
+                                    assertEquals(NesInputs(0x0fff, 0x0f55), first)
+                                }
+                            }
+                            host.checkpoint(byteArrayOf(1))
+                            guest.checkpoint(byteArrayOf(2))
+                            assertThrows(Exception::class.java) {
+                                repeat(10000) { host.advance(1); guest.advance(2) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Test
@@ -51,25 +77,6 @@ class NesLockstepTest {
     }
 
     @Test
-    fun snesCarriesAllTwelveButtonsInBothPorts() {
-        val snes = identity.copy(console = Console.SNES, coreVersion = "1.63 test")
-        val hostMask = 0x0fff
-        val guestMask = 0x0f55
-        val host = NesLockstep(ScriptedPeer(guestMask, guestMask, guestMask), true)
-        val guest = NesLockstep(ScriptedPeer(hostMask, hostMask, hostMask), false)
-        host.verify(snes)
-        guest.verify(snes)
-        host.verifyState(ByteArray(32))
-        guest.verifyState(ByteArray(32))
-        repeat(2) {
-            assertEquals(NesInputs(0, 0), host.advance(hostMask))
-            assertEquals(NesInputs(0, 0), guest.advance(guestMask))
-        }
-        assertEquals(NesInputs(hostMask, guestMask), host.advance(hostMask))
-        assertEquals(NesInputs(hostMask, guestMask), guest.advance(guestMask))
-    }
-
-    @Test
     fun rejectsSnesWithDifferentConsoleRomCoreOrState() {
         val snes = identity.copy(console = Console.SNES, coreVersion = "1.63 test")
         for ((offset, message) in listOf(152 to "consola", 40 to "ROM", 8 to "core", 72 to "core")) {
@@ -78,34 +85,10 @@ class NesLockstepTest {
             }
             assertTrue(failure.message.orEmpty().contains(message))
         }
-        val step = NesLockstep(ScriptedPeer(tamper = 4), true)
-        assertThrows(LanProtocolException::class.java) { step.verifyState(ByteArray(32)) }
     }
 
-    @Test
-    fun detectsStateAndFrameMismatches() {
-        val step = NesLockstep(ScriptedPeer(tamper = 4), true)
-        assertThrows(LanProtocolException::class.java) { step.verifyState(ByteArray(32)) }
-        val input = NesLockstep(ScriptedPeer(tamper = 0), true)
-        assertThrows(LanProtocolException::class.java) { input.advance(1) }
-    }
+    private class ScriptedPeer(private val tamper: Int? = null) : LanChannel {
 
-    @Test
-    fun checksStateEveryThreeHundredFramesAndPropagatesDisconnect() {
-        val step = NesLockstep(ScriptedPeer(), true)
-        assertTrue(step.shouldCheckState())
-        repeat(300) { step.advance(0) }
-        assertTrue(step.shouldCheckState())
-        val failed = NesLockstep(object : LanChannel {
-            override fun send(bytes: ByteArray) = Unit
-            override fun receive(size: Int): ByteArray = throw EOFException()
-            override fun close() = Unit
-        }, false)
-        assertThrows(EOFException::class.java) { failed.advance(0) }
-    }
-
-    private class ScriptedPeer(vararg inputs: Int, private val tamper: Int? = null) : LanChannel {
-        private val moves = ArrayDeque(inputs.toList())
         private lateinit var sent: ByteArray
 
         override fun send(bytes: ByteArray) {
@@ -113,11 +96,6 @@ class NesLockstepTest {
         }
 
         override fun receive(size: Int): ByteArray = sent.copyOf().apply {
-            if (size == 8 && moves.isNotEmpty()) {
-                val buttons = moves.removeFirst()
-                this[4] = buttons.toByte()
-                this[5] = (buttons ushr 8).toByte()
-            }
             tamper?.let { this[it] = (this[it].toInt() xor 1).toByte() }
         }
 

@@ -666,8 +666,8 @@ private class GameOutput(private val lanLabel: String? = null, private val clean
     private var framesPlayed = 0L
     private var windowWait = 0L
     private var maxWait = 0L
-    private var partialWrites = 0L
-    private var droppedSamples = 0L
+    private var playback: QueuedAudio? = null
+
 
     override fun onLanCheckpoint(rtt: Long, save: Long, hash: Long) {
         if (rttNanos >= 0) jitterNanos = kotlin.math.abs(rtt - rttNanos)
@@ -676,7 +676,7 @@ private class GameOutput(private val lanLabel: String? = null, private val clean
         hashNanos = hash
     }
 
-    override fun onLanFrame(waitNanos: Long) {
+    override fun onLanFrame(waitNanos: Long, delayFrames: Int) {
         windowWait += waitNanos
         maxWait = maxOf(maxWait, waitNanos)
         framesPlayed++
@@ -687,7 +687,7 @@ private class GameOutput(private val lanLabel: String? = null, private val clean
         metrics = "RTT ${ms(rttNanos)} | Jitter $jitter | D ${ms(windowWait / 60)} | Underruns $underruns"
         android.util.Log.i("LanMetrics", "$lanLabel frame=$framesPlayed $metrics (ms) " +
             "waitMaxMs=${ms(maxWait)} saveMs=${ms(saveNanos)} sha256Ms=${ms(hashNanos)} " +
-            "partialWrites=$partialWrites droppedSamples=$droppedSamples")
+            "delayFrames=$delayFrames partialWrites=${playback?.partialWrites ?: 0} droppedSamples=${playback?.droppedSamples ?: 0}")
         windowWait = 0
         maxWait = 0
     }
@@ -716,29 +716,19 @@ private class GameOutput(private val lanLabel: String? = null, private val clean
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         audio = track
-        track.play()
+        playback = QueuedAudio(track, sampleRate).also { it.start() }
     }
 
     override fun onAudio(samples: ShortArray, frames: Int) {
-        val written = audio?.write(samples, 0, frames * 2, AudioTrack.WRITE_NON_BLOCKING)
-        if (lanLabel != null && written != null && written in 0 until frames * 2) {
-            partialWrites++
-            droppedSamples += frames * 2 - written
-        }
-        check(written == null || written >= 0) { "Error de reproducción de audio ($written)." }
+        playback?.enqueue(samples, frames * 2)
     }
 
-    override fun onPause() {
-        audio?.pause()
-        audio?.flush()
-    }
-
-    override fun onResume() {
-        audio?.play()
-    }
+    override fun onPause() { playback?.pause() }
+    override fun onResume() { playback?.start() }
 
     override fun onClosed() {
         try {
+            playback?.pause()
             audio?.release()
         } finally {
             audio = null
