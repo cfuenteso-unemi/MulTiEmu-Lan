@@ -21,14 +21,19 @@ internal class QueuedAudio(private val track: AudioTrack, rate: Int) {
 
     fun enqueue(samples: ShortArray, size: Int) = synchronized(lock) {
         error?.let { throw it }
-        val accepted = minOf(size, pcm.size - count)
-        val tail = (head + count) % pcm.size
-        val first = minOf(accepted, pcm.size - tail)
-        samples.copyInto(pcm, tail, 0, first)
-        samples.copyInto(pcm, 0, first, accepted)
-        count += accepted
-        droppedSamples += size - accepted
-        lock.notifyAll()
+        var offset = 0
+        while (offset < size && running) {
+            while (count == pcm.size && running && error == null) lock.wait()
+            error?.let { throw it }
+            if (!running) break
+            val tail = (head + count) % pcm.size
+            val n = minOf(size - offset, pcm.size - count, pcm.size - tail)
+            samples.copyInto(pcm, tail, offset, offset + n)
+            count += n
+            offset += n
+            lock.notifyAll()
+        }
+        droppedSamples += size - offset
     }
 
     fun start() {
@@ -39,6 +44,13 @@ internal class QueuedAudio(private val track: AudioTrack, rate: Int) {
                 synchronized(lock) {
                     while (running && count < prime) lock.wait()
                     if (!running) return@thread
+                    val preload = minOf(count, track.bufferSizeInFrames * 2)
+                    val written = track.write(pcm, head, preload, AudioTrack.WRITE_NON_BLOCKING)
+                    check(written >= 0) { "Error de precarga de audio ($written)." }
+                    if (written < preload) partialWrites++
+                    head = (head + written) % pcm.size
+                    count -= written
+                    lock.notifyAll()
                     track.play()
                 }
                 val chunk = ShortArray(minOf(2048, prime))
@@ -50,6 +62,7 @@ internal class QueuedAudio(private val track: AudioTrack, rate: Int) {
                         pcm.copyInto(chunk, 0, head, head + n)
                         head = (head + n) % pcm.size
                         count -= n
+                        lock.notifyAll()
                         n
                     }
                     var offset = 0
@@ -63,7 +76,10 @@ internal class QueuedAudio(private val track: AudioTrack, rate: Int) {
                     }
                 }
             } catch (failure: Exception) {
-                if (running) error = failure
+                synchronized(lock) {
+                    if (running) error = failure
+                    lock.notifyAll()
+                }
             }
         }
     }

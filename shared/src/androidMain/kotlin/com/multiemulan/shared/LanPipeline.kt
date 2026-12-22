@@ -33,6 +33,27 @@ class LanPipeline(private val session: NesLockstep, private val frameNs: Long) :
         private set
     private var nextLocal = 2
     private var nextRemote = 2
+    private var filteredRtt = -1.0
+    private var filteredJitter = 0.0
+    private var lowerReplies = 0
+    private var targetDelay = 2
+
+    // Called under the ping monitor, once per reply (normally every 60 frames).
+    private fun observeDelay(elapsed: Long) {
+        filteredRtt = if (filteredRtt < 0) elapsed.toDouble() else filteredRtt + (elapsed - filteredRtt) / 4
+        filteredJitter += (jitter - filteredJitter) / 4
+        val budget = maxOf(filteredRtt / 2 + filteredJitter, elapsed / 2.0 + jitter)
+        val floor = if (filteredJitter >= frameNs / 4.0) 3 else 2
+        val wanted = (1 + ceil(budget / frameNs).toInt()).coerceIn(floor, 8)
+        if (wanted >= targetDelay) {
+            targetDelay = wanted
+            lowerReplies = 0
+        } else if (++lowerReplies >= 5) {
+            targetDelay--
+            lowerReplies = 0
+        }
+    }
+
     private var pingToken = -1
     private var pingStart = 0L
 
@@ -65,6 +86,7 @@ class LanPipeline(private val session: NesLockstep, private val frameNs: Long) :
                     check(number == pingToken && pingStart != 0L)
                     val elapsed = System.nanoTime() - pingStart
                     if (rtt >= 0) jitter = abs(elapsed - rtt)
+                    observeDelay(elapsed)
                     rtt = elapsed
                     pingStart = 0
                     pingToken = -1
@@ -121,7 +143,7 @@ class LanPipeline(private val session: NesLockstep, private val frameNs: Long) :
                 pingToken = frame
                 send(PING, frame)
             }
-            delayFrames = (1 + ceil((rtt.coerceAtLeast(0) * 0.5 + jitter) / frameNs).toInt()).coerceIn(2, 8)
+            delayFrames = targetDelay
         }
         while (nextLocal <= frame + delayFrames) {
             send(INPUT, nextLocal++, buttons)
