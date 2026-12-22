@@ -22,6 +22,7 @@ class FceummSession(
     importRom: () -> File,
     private val lockstep: NesLockstep? = null,
     private val appVersion: Int = 0,
+    private val coreSpec: CoreSpec = CoreSpec.FCEUMM,
     onError: (Throwable) -> Unit,
 ) : NesSession {
     @Volatile private var stopped = false
@@ -55,6 +56,10 @@ class FceummSession(
                 NesButton.B -> JoypadButton.B
                 NesButton.SELECT -> JoypadButton.SELECT
                 NesButton.START -> JoypadButton.START
+                NesButton.X -> JoypadButton.X
+                NesButton.Y -> JoypadButton.Y
+                NesButton.L -> JoypadButton.L
+                NesButton.R -> JoypadButton.R
             }
             mask or (1 shl id)
         }
@@ -70,16 +75,16 @@ class FceummSession(
     }
 
     private fun runCore(context: Context, importRom: () -> File) {
-        val library = File(context.applicationInfo.nativeLibraryDir, "libfceumm_libretro_android.so")
-        check(library.isFile) { "FCEUmm requiere un dispositivo ARM64." }
+        val store = CoreStore(context)
+        val library = store.verifiedFile(coreSpec)
+        check(library.isFile) { "${coreSpec.title} no está disponible para ${store.abi}." }
         val rom = importRom()
         if (stopped) return
-        lockstep?.verify(LanIdentity(appVersion, library.sha256(), rom.sha256()))
         val scratch = lockstep?.let { Files.createTempDirectory(context.cacheDir.toPath(), "lan-core-").toFile() }
         var frameInput = NesInputs(0, 0)
         val frontend = object : LibretroFrontend {
             override val systemDirectory = File(scratch ?: context.filesDir, "system").apply { mkdirs() }.path
-            override val saveDirectory = File(scratch ?: context.filesDir, "saves").apply { mkdirs() }.path
+            override val saveDirectory = File(scratch ?: context.filesDir, if (coreSpec.bundled) "saves" else "saves-snes").apply { mkdirs() }.path
 
             override fun onVideoFrame(frame: VideoFrame) =
                 output.onVideo(frame.width, frame.height, frame.pixels)
@@ -98,6 +103,10 @@ class FceummSession(
         }
         try {
             LibretroCore(library.path, frontend).use { core ->
+                lockstep?.verify(LanIdentity(
+                    appVersion, library.sha256(), rom.sha256(), core.systemInfo.libraryVersion,
+                    store.abi, coreSpec.console,
+                ))
                 core.loadGame(rom.path)
                 core.setControllerPortDevice(0, Device.JOYPAD)
                 if (lockstep != null) core.setControllerPortDevice(1, Device.JOYPAD)
@@ -135,7 +144,15 @@ class FceummSession(
     }
 }
 
-private fun File.sha256(): ByteArray {
+internal fun probeCoreVersion(file: File): String = coreThread.submit<String> {
+    val frontend = object : LibretroFrontend {
+        override val systemDirectory = file.parentFile!!.path
+        override val saveDirectory = systemDirectory
+    }
+    LibretroCore(file.path, frontend).use { it.systemInfo.libraryVersion.ifBlank { "desconocida" } }
+}.get()
+
+internal fun File.sha256(): ByteArray {
     val digest = MessageDigest.getInstance("SHA-256")
     inputStream().use { stream ->
         val bytes = ByteArray(8192)

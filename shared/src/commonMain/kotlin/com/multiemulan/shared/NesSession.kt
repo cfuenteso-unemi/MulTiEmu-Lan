@@ -1,6 +1,6 @@
 package com.multiemulan.shared
 
-enum class NesButton { UP, DOWN, LEFT, RIGHT, A, B, SELECT, START }
+enum class NesButton { UP, DOWN, LEFT, RIGHT, A, B, SELECT, START, X, Y, L, R }
 
 interface NesOutput {
     fun onVideo(width: Int, height: Int, argb: IntArray)

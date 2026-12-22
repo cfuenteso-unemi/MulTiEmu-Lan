@@ -38,6 +38,18 @@ class NesRomImporterTest {
     }
 
     @Test
+    fun importsSnesFromPlainFileAndMixedZip() {
+        val snes = ByteArray(32 * 1024)
+        val direct = import(snes, "game.SFC")
+        assertEquals("sfc", direct.options.single().file.extension)
+        assertArrayEquals(snes, direct.options.single().file.readBytes())
+        val result = import(zip("a/game.nes" to rom, "b/game.smc" to snes), "games.zip")
+        assertEquals(listOf("nes", "smc"), result.options.map { it.file.extension })
+        assertArrayEquals(snes, result.options.last().file.readBytes())
+        assertFailure("truncada", byteArrayOf(1), "short.sfc")
+    }
+
+    @Test
     fun zipRejectsUnsafePathsAndRemovesPartialCopies() {
         for (path in listOf("../escaped.nes", "a/../../escaped.nes", "a\\..\\escaped.nes", "/absolute.nes", "C:/drive.nes")) {
             assertFailure("ruta insegura", zip("good.nes" to rom, path to rom), "roms.zip")

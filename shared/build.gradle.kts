@@ -8,9 +8,13 @@ kotlin {
         namespace = "com.multiemulan.shared"
         compileSdk = libs.versions.compileSdk.get().toInt()
         minSdk = libs.versions.minSdk.get().toInt()
+        withHostTest {}
     }
 
     sourceSets {
+        getByName("androidHostTest").dependencies {
+            implementation(libs.junit)
+        }
         androidMain.dependencies {
             implementation(libs.libretro.kmp)
         }

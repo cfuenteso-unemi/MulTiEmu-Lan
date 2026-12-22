@@ -54,11 +54,13 @@ internal object NesRomImporter {
                     withArchive(source, directory) { readRar(it, roms) }
                 magic.startsWith(byteArrayOf(0x50, 0x4b)) || name.hasExtension(".zip") ->
                     withArchive(source, directory) { readZip(it, roms) }
+                name?.romExtension() in setOf(".sfc", ".smc") ->
+                    roms.add(checkNotNull(name)) { output -> source.copyLimited(output, MAX_ROM_BYTES) }
                 name.hasExtension(".nes") -> throw RomImportException("La ROM NES está dañada o no tiene cabecera iNES.")
-                else -> throw RomImportException("Selecciona un archivo .nes, .zip o .rar.")
+                else -> throw RomImportException("Selecciona un archivo .nes, .sfc, .smc, .zip o .rar.")
             }
 
-            if (roms.options.isEmpty()) throw RomImportException("El archivo no contiene ninguna ROM .nes.")
+            if (roms.options.isEmpty()) throw RomImportException("El archivo no contiene ninguna ROM .nes, .sfc o .smc.")
             return ImportedRoms(directory, roms.options.toList()).also { successful = true }
         } catch (failure: RomImportException) {
             throw failure
@@ -98,7 +100,7 @@ internal object NesRomImporter {
             while (entries.hasMoreElements()) {
                 val entry = entries.nextElement()
                 val label = safeArchivePath(entry.name)
-                if (entry.isDirectory || !label.hasExtension(".nes")) continue
+                if (entry.isDirectory || label.romExtension() == null) continue
                 if (entry.size > MAX_ROM_BYTES) throw RomImportException(TOO_LARGE)
 
                 roms.add(label) { output ->
@@ -139,7 +141,7 @@ internal object NesRomImporter {
                     if (declared > MAX_EXTRACTED_BYTES - declaredBytes) throw RomImportException(TOO_LARGE)
                     declaredBytes += declared
                 }
-                if (!regular || ArchiveEntry.hardlinkIsSet(entry) || !label.hasExtension(".nes")) {
+                if (!regular || ArchiveEntry.hardlinkIsSet(entry) || label.romExtension() == null) {
                     Archive.readDataSkip(archive)
                     continue
                 }
@@ -179,7 +181,8 @@ private class RomCollector(private val directory: File) {
 
     fun add(label: String, write: (OutputStream) -> Unit) {
         if (options.size == MAX_ROMS) throw RomImportException(TOO_LARGE)
-        val destination = File(directory, "${options.size}.nes")
+        val extension = checkNotNull(label.romExtension())
+        val destination = File(directory, "${options.size}$extension")
         destination.outputStream().buffered().use { file ->
             val bounded = object : OutputStream() {
                 override fun write(value: Int) {
@@ -194,10 +197,13 @@ private class RomCollector(private val directory: File) {
             }
             write(bounded)
         }
-        if (destination.length() < 16 ||
-            !destination.inputStream().use { it.readNBytesCompat(4).contentEquals(NES_MAGIC) }
+        if (extension == ".nes" && (destination.length() < 16 ||
+            !destination.inputStream().use { it.readNBytesCompat(4).contentEquals(NES_MAGIC) })
         ) {
             throw RomImportException("Una ROM .nes está dañada o no tiene cabecera iNES.")
+        }
+        if (extension != ".nes" && destination.length() < 512) {
+            throw RomImportException("La ROM SNES está vacía o truncada.")
         }
         options.add(ImportedRom(label, destination))
     }
@@ -217,6 +223,9 @@ private fun safeArchivePath(path: String): String {
     }
     return normalized
 }
+
+private fun String.romExtension(): String? =
+    listOf(".nes", ".sfc", ".smc").firstOrNull { endsWith(it, ignoreCase = true) }
 
 private fun String?.hasExtension(extension: String) = this?.endsWith(extension, ignoreCase = true) == true
 
