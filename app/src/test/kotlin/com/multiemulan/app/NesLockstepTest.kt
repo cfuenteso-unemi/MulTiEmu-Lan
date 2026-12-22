@@ -40,6 +40,16 @@ class NesLockstepTest {
     }
 
     @Test
+    fun coreMismatchTellsGuestToMatchHostAndVersionIsChecked() {
+        val guest = NesLockstep(ScriptedPeer(tamper = 8), false)
+        val failure = assertThrows(LanProtocolException::class.java) { guest.verify(identity) }
+        assertTrue(failure.message.orEmpty().contains("este teléfono"))
+        val host = NesLockstep(ScriptedPeer(tamper = 72), true)
+        val version = assertThrows(LanProtocolException::class.java) { host.verify(identity) }
+        assertTrue(version.message.orEmpty().contains("invitado"))
+    }
+
+    @Test
     fun detectsStateAndFrameMismatches() {
         val step = NesLockstep(ScriptedPeer(tamper = 4), true)
         assertThrows(LanProtocolException::class.java) { step.verifyState(ByteArray(32)) }

@@ -36,6 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -53,6 +55,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.multiemulan.shared.FceummSession
+import com.multiemulan.shared.Console
+import com.multiemulan.shared.CoreSpec
+import com.multiemulan.shared.CoreStore
+import com.multiemulan.shared.InstalledCore
 import com.multiemulan.shared.LanDiscovery
 import com.multiemulan.shared.LanHost
 import com.multiemulan.shared.LanRoom
@@ -69,9 +75,19 @@ import kotlin.math.roundToInt
 
 private val romImportThread = Executors.newSingleThreadExecutor { task -> Thread(task, "NES import") }
 
+private val coreManagerThread = Executors.newSingleThreadExecutor()
+
 private val lanThread = Executors.newCachedThreadPool()
 
 class MainActivity : ComponentActivity() {
+    private val coreStore by lazy { CoreStore(applicationContext) }
+    private var cores by mutableStateOf(emptyMap<CoreSpec, InstalledCore>())
+    private var showCores by mutableStateOf(false)
+    private var confirmCore by mutableStateOf<CoreSpec?>(null)
+    private var managingCore by mutableStateOf(false)
+    private var coreProgress by mutableStateOf<Int?>(null)
+    private var coreError by mutableStateOf<String?>(null)
+    private var localConsole by mutableStateOf(Console.NES)
     private val lan by lazy { LanDiscovery(applicationContext) }
     private val romDir by lazy { File(noBackupFilesDir, "roms") }
     private val activeRom by lazy { File(romDir, "active.nes") }
@@ -108,6 +124,16 @@ class MainActivity : ComponentActivity() {
         romReady = activeRom.isFile
         romName = lanPrefs.getString("activeName", "NES") ?: "NES"
         reconnectAvailable = lastLanRom.isFile && lanPrefs.contains("host")
+        coreManagerThread.execute {
+            val bundled = runCatching { coreStore.recordBundled(CoreSpec.FCEUMM) }.getOrNull()
+            val snes = coreStore.installed(CoreSpec.SNES9X)
+            runOnUiThread {
+                cores = listOfNotNull(
+                    bundled?.let { CoreSpec.FCEUMM to it },
+                    snes?.let { CoreSpec.SNES9X to it },
+                ).toMap()
+            }
+        }
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -116,15 +142,36 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Button(
-                            enabled = !importing && selection == null && pending == null,
-                            onClick = { selectRom.launch(arrayOf("*/*")) },
-                        ) {
-                            Text(if (importing) "Importando…" else "Elegir ROM de NES")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                enabled = !importing && !managingCore && selection == null && pending == null,
+                                onClick = { selectRom.launch(arrayOf("*/*")) },
+                            ) { Text(if (importing) "Importando…" else "Elegir ROM") }
+                            TextButton(enabled = pending == null && !importing && selection == null,
+                                onClick = { showCores = true }) { Text("Cores") }
+                        }
+                        if (showCores) CoreManager()
+                        confirmCore?.let { core ->
+                            AlertDialog(
+                                onDismissRequest = { confirmCore = null },
+                                title = { Text(core.title) },
+                                text = { Text("Licencia no comercial. Se descargará del Buildbot oficial de Libretro para ${coreStore.abi} y se verificará su firma.") },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        confirmCore = null
+                                        manageCore(core, remove = false)
+                                    }) { Text("Aceptar y descargar") }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { confirmCore = null }) { Text("Cancelar") }
+                                },
+                            )
                         }
                         if (playingLan) {
                             Text("Partida LAN · Jugador $player")
-                        } else if (pending == null && !importing && selection == null) {
+                        } else if (pending == null && !importing && !managingCore && selection == null &&
+                            localConsole == Console.NES && coreStore.abi in CoreSpec.FCEUMM.architectures
+                        ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 TextButton(enabled = romReady, onClick = { startLan(true, null) }) {
                                     Text("Crear sala")
@@ -200,7 +247,7 @@ class MainActivity : ComponentActivity() {
                         current?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         NesVideo(current?.frame, Modifier.weight(1f).fillMaxWidth())
                         if (current != null && current.error == null) {
-                            NesControls { button, down ->
+                            NesControls(localConsole) { button, down ->
                                 if (game === current) {
                                     if (down) pressed.add(button) else pressed.remove(button)
                                     session?.setButtons(pressed)
@@ -208,6 +255,84 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun CoreManager() {
+        val links = LocalUriHandler.current
+        AlertDialog(
+            onDismissRequest = { showCores = false },
+            title = { Text("Gestor de cores") },
+            text = {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(CoreSpec.entries) { core ->
+                        val info = cores[core]
+                        Text("${core.console.label} · ${core.title}")
+                        Text(core.architectures.joinToString())
+                        TextButton(onClick = { links.openUri(core.licenseUrl) }) { Text(core.license) }
+                        if (info != null) {
+                            Text("Versión ${info.version}")
+                            Text("SHA-256 ${info.sha256}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (core.bundled) {
+                            Text(if (coreStore.abi in core.architectures) "Incluido en el APK" else "No disponible para ${coreStore.abi}")
+                        } else {
+                            Row {
+                                TextButton(
+                                    enabled = !managingCore && coreStore.abi in core.architectures,
+                                    onClick = { confirmCore = core },
+                                ) { Text(if (info == null) "Descargar" else "Actualizar") }
+                                if (info != null) {
+                                    TextButton(enabled = !managingCore, onClick = { manageCore(core, remove = true) }) {
+                                        Text("Borrar")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        if (managingCore) {
+                            val percent = coreProgress
+                            if (percent == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            else LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                            Text(percent?.let { "Descargando $it %" } ?: "Procesando core…")
+                        }
+                        coreError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showCores = false }) { Text("Cerrar") } },
+        )
+    }
+
+    private fun manageCore(core: CoreSpec, remove: Boolean) {
+        if (managingCore) return
+        session?.stop()
+        session = null
+        game = null
+        pressed.clear()
+        localConsole = Console.NES
+        managingCore = true
+        coreProgress = null
+        coreError = null
+        coreManagerThread.execute {
+            val result = runCatching {
+                if (remove) {
+                    coreStore.delete(core)
+                    null
+                } else coreStore.install(core) { percent -> runOnUiThread { coreProgress = percent } }
+            }
+            runOnUiThread {
+                managingCore = false
+                result.onSuccess { info ->
+                    cores = if (info == null) cores - core else cores + (core to info)
+                }.onFailure {
+                    val cause = if (it is java.util.concurrent.ExecutionException) it.cause ?: it else it
+                    coreError = cause.message ?: "No se pudo preparar el core."
+                    Log.e("MulTiEmu", "Error en gestor de cores", it)
                 }
             }
         }
@@ -425,7 +550,18 @@ class MainActivity : ComponentActivity() {
 
     private fun openRom(batch: ImportedRoms, rom: ImportedRom) {
         selection = null
-        romReady = false
+        val isNes = rom.file.extension == "nes"
+        val core = if (isNes) CoreSpec.FCEUMM else CoreSpec.SNES9X
+        if ((!core.bundled && cores[core] == null) || coreStore.abi !in core.architectures) {
+            romImportThread.execute(batch::discard)
+            importError = if (coreStore.abi !in core.architectures) {
+                "${core.title} no está disponible para ${coreStore.abi}."
+            } else "Instala ${core.title} desde Cores y vuelve a elegir la ROM."
+            showCores = true
+            return
+        }
+        localConsole = core.console
+        if (isNes) romReady = false
         session?.stop()
         pressed.clear()
         val output = GameOutput(batch::discard)
@@ -434,7 +570,7 @@ class MainActivity : ComponentActivity() {
         session = FceummSession(app, output, !resumed, {
             try {
                 val directory = File(app.noBackupFilesDir, "roms").apply { mkdirs() }
-                val file = File(directory, "active.nes")
+                val file = File(directory, "active.${rom.file.extension}")
                 val target = AtomicFile(file)
                 val stream = target.startWrite()
                 try {
@@ -444,19 +580,21 @@ class MainActivity : ComponentActivity() {
                     target.failWrite(stream)
                     throw failure
                 }
-                lanPrefs.edit().putString("activeName", rom.name).apply()
-                runOnUiThread {
-                    if (game === output) {
-                        romName = rom.name
-                        romReady = true
+                if (isNes) {
+                    lanPrefs.edit().putString("activeName", rom.name).apply()
+                    runOnUiThread {
+                        if (game === output) {
+                            romName = rom.name
+                            romReady = true
+                        }
                     }
                 }
                 file
             } finally {
                 batch.discard()
             }
-        }) { failure ->
-            Log.e("MulTiEmu", "Error al ejecutar FCEUmm", failure)
+        }, coreSpec = core) { failure ->
+            Log.e("MulTiEmu", "Error al ejecutar ${core.title}", failure)
             output.error = failure.message ?: "No se pudo ejecutar la ROM."
         }
     }
@@ -540,7 +678,7 @@ private fun NesVideo(frame: ImageBitmap?, modifier: Modifier) {
 }
 
 @Composable
-private fun NesControls(onButton: (NesButton, Boolean) -> Unit) {
+private fun NesControls(console: Console, onButton: (NesButton, Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -555,6 +693,16 @@ private fun NesControls(onButton: (NesButton, Boolean) -> Unit) {
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (console == Console.SNES) {
+                Row {
+                    PadButton(NesButton.L, "L", onButton)
+                    PadButton(NesButton.R, "R", onButton)
+                }
+                Row {
+                    PadButton(NesButton.Y, "Y", onButton)
+                    PadButton(NesButton.X, "X", onButton)
+                }
+            }
             Row {
                 PadButton(NesButton.B, "B", onButton)
                 PadButton(NesButton.A, "A", onButton)

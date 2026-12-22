@@ -10,7 +10,14 @@ interface LanChannel {
 
 class LanProtocolException(message: String) : Exception(message)
 
-data class LanIdentity(val appVersion: Int, val core: ByteArray, val rom: ByteArray)
+data class LanIdentity(
+    val appVersion: Int,
+    val core: ByteArray,
+    val rom: ByteArray,
+    val coreVersion: String = "",
+    val abi: String = "arm64-v8a",
+    val console: Console = Console.NES,
+)
 
 data class NesInputs(val player1: Int, val player2: Int)
 
@@ -21,11 +28,19 @@ class NesLockstep(private val channel: LanChannel, val isHost: Boolean) {
 
     fun verify(identity: LanIdentity) {
         require(identity.core.size == 32 && identity.rom.size == 32)
-        val peer = exchange(0x4e455301.toBytes() + identity.appVersion.toBytes() + identity.core + identity.rom)
-        if (peer.readInt(0) != 0x4e455301) throw LanProtocolException("Protocolo LAN incompatible.")
+        val peer = exchange(0x4e455302.toBytes() + identity.appVersion.toBytes() + identity.core + identity.rom +
+            identity.coreVersion.encodeToByteArray().copyOf(64) + identity.abi.encodeToByteArray().copyOf(16) +
+            identity.console.ordinal.toBytes())
+        if (peer.readInt(0) != 0x4e455302) throw LanProtocolException("Protocolo LAN incompatible. Usa la misma versión de la app.")
         if (peer.readInt(4) != identity.appVersion) throw LanProtocolException("La versión de la app no coincide.")
-        if (!peer.copyOfRange(8, 40).contentEquals(identity.core)) {
-            throw LanProtocolException("La versión del core FCEUmm no coincide.")
+        if (peer.readInt(152) != identity.console.ordinal) throw LanProtocolException("La consola no coincide.")
+        val sameAbi = peer.copyOfRange(136, 152).contentEquals(identity.abi.encodeToByteArray().copyOf(16))
+        val sameVersion = peer.copyOfRange(72, 136).contentEquals(identity.coreVersion.encodeToByteArray().copyOf(64))
+        val sameHash = peer.copyOfRange(8, 40).contentEquals(identity.core)
+        if (!sameVersion || (!sameHash && (sameAbi || identity.console == Console.NES))) {
+            val action = if (isHost) "El invitado debe instalar el mismo core que el anfitrión."
+                else "Instala en este teléfono el mismo core que usa el anfitrión."
+            throw LanProtocolException("La versión o el hash del core no coincide. $action")
         }
         if (!peer.copyOfRange(40, 72).contentEquals(identity.rom)) {
             throw LanProtocolException("La ROM no coincide. Abre la misma ROM en ambos teléfonos.")
