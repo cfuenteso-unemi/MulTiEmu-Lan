@@ -28,7 +28,6 @@ Objetivo inicial: Android.
 ## Reglas
 - **No inventar APIs**: inspeccionar siempre las APIs reales de las librerías instaladas antes de usarlas.
 - **Cambios pequeños**: iterar en pasos concretos y verificables.
-- **Compilar siempre**: verificar con `assembleDebug` tras cada bloque de cambios.
 - **Etapa local**: importar una ROM desde `.nes`, `.zip` o `.rar` desde el selector de Android. Probar vídeo, audio y dos botones simultáneos en un dispositivo ARM64. La ROM se copia al almacenamiento privado.
 - **Hilo único para el core**: crear, usar y cerrar el core libretro en el mismo hilo dedicado.
 - **Contenido prohibido en el repositorio**: no subir ROMs, BIOS ni claves (`keystore.properties`, `local.properties`).
@@ -36,13 +35,21 @@ Objetivo inicial: Android.
 
 Flujo por tarea:
 1. Partir de main actualizado y crear una rama (feat/... o fix/...).
-2. Compilar y ejecutar las pruebas; si fallan, no subir y avisarme.
+2. Aplicar la sección «Compilación rápida». Si falla la compilación o alguna prueba, no subir y avisarme.
 3. Revisar git status y git diff, y hacer commit solo de la tarea.
 4. Push de la rama y gh pr create hacia main, indicando qué cambió,
    qué se probó y qué falta probar en el teléfono.
 5. No aprobar ni fusionar el PR: lo hago yo en la web.
 Nunca hacer push directo a main, usar --force, subir ROMs, BIOS, claves
 o local.properties, ni crear releases sin que yo lo pida.
+
+## Compilación rápida
+- Cambios solo de documentación (.md): no compilar ni probar.
+- Cambios de código: compilar y probar una vez, al final de la tarea.
+- No repetir si el código y la configuración no cambiaron desde la
+  última compilación y pruebas correctas; indicarlo en el PR.
+- En releases, reutilizar el APK solo si corresponde al commit y a la
+  versión que se publica; si no, compilar.
 
 ## Licencias de cores y librerías
 - `me.zhanghai.android.libarchive:library:1.1.6`: [Apache-2.0 para el enlace Java/JNI](https://central.sonatype.com/artifact/me.zhanghai.android.libarchive/library). El motor nativo usa principalmente [BSD-2-Clause, con excepciones por archivo](https://github.com/libarchive/libarchive/blob/master/COPYING).
