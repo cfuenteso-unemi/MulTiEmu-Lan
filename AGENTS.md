@@ -24,6 +24,10 @@ MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público
 
 ## Estado actual
 
+- **GBA LAN, desincronización (sin probar en dos equipos)**. Cada 300 fotogramas ambos teléfonos guardan el estado de las dos GBA emuladas en orden P1, P2 desde mgba_sio_jni.c (`GbaSio.state`, ABI 7) y se envían un resumen por GBA dentro del paquete de fotograma. Si difiere, la sesión se detiene e indica P1 o P2. Falta descartar falsos positivos entre el núcleo principal y el par.
+
+- **GBA LAN, ROM idéntica (sin probar en dos equipos)**. Tras negociar SIO, cada extremo envía el SHA-256 de su .gba y rechaza la sala si difiere. El saludo GBA pasa a la versión 9.
+
 - **v0.10.1 (código 11)**. `CoreProfile` guarda preferencias con prefijos `nes_`, `snes_` y `gba_`. Ajustes y el menú rápido controlan proporción de vídeo, orientación, filtro píxel/suave, tamaño y opacidad del mando, distribución J/K, modo PCM/silencio y frecuencia por consola. La frecuencia se aplica al abrir la sesión. La salida valida el mínimo de AudioTrack, prueba 48000/44100 Hz si hace falta y redondea al fotograma PCM16 estéreo de cuatro bytes. A 32768 Hz, 100 ms requieren 13108 bytes alineados. La cola y la precarga del audio siguen en 250 y 60 ms.
 - **Biblioteca**. El inicio combina copias privadas en `emulators/<consola>/roms/` con archivos del directorio SAF correspondiente. Al abrir una ROM externa se registra una copia privada. La píldora Todas/GBA/SNES/NES filtra el conteo y las tarjetas. La migración recupera los archivos activos y la última ROM LAN que aún existan. El botón de portadas procesa el filtro visible, limpia etiquetas y busca títulos y alias en `Named_Boxarts` de Libretro Thumbnails. Guarda las imágenes en `covers/` por consola con respaldo en caché privada.
 

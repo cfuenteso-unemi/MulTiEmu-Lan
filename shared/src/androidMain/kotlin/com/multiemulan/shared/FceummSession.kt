@@ -220,7 +220,7 @@ class FceummSession(
                     }
                 }
                 try {
-                    multiPak?.connectSio(true, core.readMemory(MemoryType.SAVE_RAM) ?: ByteArray(0))
+                    multiPak?.connectSio(true, core.readMemory(MemoryType.SAVE_RAM) ?: ByteArray(0), rom.sha256())
                     core.setControllerPortDevice(0, Device.JOYPAD)
                     if (lockstep != null) core.setControllerPortDevice(1, Device.JOYPAD)
                     val timing = core.avInfo.timing

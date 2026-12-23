@@ -2,8 +2,12 @@ package com.multiemulan.shared.lan.gba
 
 import com.multiemulan.shared.AppLog
 import com.multiemulan.shared.lan.core.LanChannel
+import com.multiemulan.shared.lan.core.LanProtocolException
 import com.multiemulan.shared.lan.core.LanSessionLog
 import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /** Session state owned by the core thread. The RTC advances only with emulation. */
 class GbaMultiPak internal constructor(
@@ -30,15 +34,21 @@ class GbaMultiPak internal constructor(
     private var incomingEvent = GbaLink.Serial.NO_EVENT
     private var sioAttached = false
 
-    internal fun connectSio(libraryAvailable: Boolean, saveRam: ByteArray = ByteArray(0)) {
+    internal fun connectSio(
+        libraryAvailable: Boolean,
+        saveRam: ByteArray = ByteArray(0),
+        romSha256: ByteArray = ByteArray(0),
+    ) {
         val local = try {
-            if (libraryAvailable && GbaSio.abiVersion() == 6) 1 else 0
+            if (libraryAvailable && GbaSio.abiVersion() == 7) 1 else 0
         } catch (_: UnsatisfiedLinkError) {
             0
         }
         channel.send(byteArrayOf(local.toByte()))
         val remote = channel.receive(1).single().toInt()
         if (local == 0 || remote != 1) throw GbaSioUnavailable()
+        // Each phone emulates both GBAs from this file: any difference diverges silently.
+        verifyRom(romSha256)
         // Each phone emulates both GBAs, so it needs both battery saves.
         // The host sends first so large writes never block each other.
         fun sendSave() {
@@ -61,12 +71,53 @@ class GbaMultiPak internal constructor(
         serial.start()
     }
 
+    /** Both ends must run a byte-identical ROM. Each side sends first, so both detect a mismatch. */
+    fun verifyRom(sha256: ByteArray) {
+        require(sha256.size == 32) { "SHA-256 de ROM invalido." }
+        channel.send(sha256)
+        val remote = channel.receive(sha256.size)
+        if (!remote.contentEquals(sha256)) {
+            fun short(bytes: ByteArray) = bytes.take(4).joinToString("") { "%02x".format(it) }
+            throw LanProtocolException(
+                "La ROM GBA no es idéntica en los dos teléfonos (local ${short(sha256)}, otro ${short(remote)}). " +
+                    "Usa exactamente el mismo archivo en ambos.",
+            )
+        }
+    }
+
     internal fun runSioFrame(rtcMillis: Long, peerButtons: Int, runFrame: () -> Unit) {
         check(GbaSio.beginFrame(rtcMillis, peerButtons)) {
             "El cable virtual dejó de estar disponible."
         }
         runFrame()
         check(GbaSio.endFrame(sioOutput)) { "Las dos GBA se bloquearon en el cable virtual." }
+    }
+
+    private val hashWorker = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "GBA LAN state hash").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
+        }
+    }
+
+    private fun fold(bytes: ByteArray): Long =
+        ByteBuffer.wrap(MessageDigest.getInstance("SHA-256").digest(bytes)).int.toLong() and 0xffffffffL
+
+    /** Core thread: read both emulated GBAs in player order (P1, P2). Hashing runs off-thread. */
+    private fun captureDigest(number: Int) {
+        val first = GbaSio.state(0) ?: throw IllegalStateException("No se pudo leer el estado de la GBA de P1.")
+        val second = GbaSio.state(1) ?: throw IllegalStateException("No se pudo leer el estado de la GBA de P2.")
+        try {
+            hashWorker.execute {
+                try {
+                    serial.localDigest(number, (fold(first) shl 32) or fold(second))
+                } catch (error: Exception) {
+                    serial.fail(error)
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            // Session already closing.
+        }
     }
 
     internal fun detachSio() {
@@ -76,7 +127,10 @@ class GbaMultiPak internal constructor(
         }
     }
 
-    override fun close() = serial.close()
+    override fun close() {
+        hashWorker.shutdownNow()
+        serial.close()
+    }
 
     private val buffered = ArrayDeque<Inputs>().apply {
         repeat(INPUT_DELAY) { addLast(Inputs(0, 0)) }
@@ -117,6 +171,7 @@ class GbaMultiPak internal constructor(
             runFrame(rtcMillis(), buffered.removeFirst())
         }
         frame++
+        if (sioAttached && frame % DIGEST_PERIOD == 0L) captureDigest(frame.toInt())
         // A single-core state cannot describe the linked pair.
         if (!sioAttached && frame % CHECKPOINT_PERIOD == 0L) checkpointDue = true
         val active = sioAttached && (sioOutput[1] ushr 48 != 0L ||
@@ -195,6 +250,7 @@ class GbaMultiPak internal constructor(
         const val MAX_SAVE = 128 * 1024
         const val CHECKPOINT_QUIET_FRAMES = 4
         const val CHECKPOINT_PERIOD = 300L
+        const val DIGEST_PERIOD = 300L
         const val CYCLES_PER_FRAME = 280896L
         const val CPU_HZ = 16777216L
     }
@@ -207,6 +263,7 @@ internal object GbaSio {
     external fun attach(player: Int, peerSave: ByteArray): Boolean
     external fun beginFrame(rtcMillis: Long, peerButtons: Int): Boolean
     external fun endFrame(output: LongArray): Boolean
+    external fun state(player: Int): ByteArray?
     external fun upstreamError(): String
     external fun detach()
 }

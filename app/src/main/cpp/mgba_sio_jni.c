@@ -161,7 +161,7 @@ void retro_unload_game(void) {
 
 #pragma GCC visibility push(default)
 jint Java_com_multiemulan_shared_lan_gba_GbaSio_abiVersion(JNIEnv* env, jobject self) {
-    return 6;
+    return 7;
 }
 
 jboolean Java_com_multiemulan_shared_lan_gba_GbaSio_attach(
@@ -239,6 +239,24 @@ jboolean Java_com_multiemulan_shared_lan_gba_GbaSio_endFrame(JNIEnv* env, jobjec
     (*env)->SetLongArrayRegion(env, output, 0, 12, batch);
     cable.transfers = 0;
     return JNI_TRUE;
+}
+
+/* Savestate of one emulated GBA, indexed by player (0 = P1, 1 = P2). Every phone
+ * emulates both, so the same index is the same console on both phones. */
+jbyteArray Java_com_multiemulan_shared_lan_gba_GbaSio_state(JNIEnv* env, jobject self, jint player) {
+    if (!cable.attached || (player != 0 && player != 1)) return NULL;
+    struct mCore* target = cable.cores[player];
+    size_t size = target->stateSize(target);
+    if (!size || size > (size_t) INT32_MAX) return NULL;
+    void* state = calloc(1, size);
+    if (!state) return NULL;
+    jbyteArray result = NULL;
+    if (target->saveState(target, state)) {
+        result = (*env)->NewByteArray(env, (jsize) size);
+        if (result) (*env)->SetByteArrayRegion(env, result, 0, (jsize) size, (const jbyte*) state);
+    }
+    free(state);
+    return result;
 }
 
 jstring Java_com_multiemulan_shared_lan_gba_GbaSio_upstreamError(JNIEnv* env, jobject self) {

@@ -2,9 +2,11 @@ package com.multiemulan.shared.lan.gba
 
 import com.multiemulan.shared.lan.core.LanChannel
 import com.multiemulan.shared.lan.core.LanPeerDisconnected
+import com.multiemulan.shared.lan.core.LanProtocolException
 import com.multiemulan.shared.lan.core.PING_COUNT
 import java.nio.ByteBuffer
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -14,7 +16,7 @@ class GbaLink(private val channel: LanChannel, host: Boolean) {
     private val player = if (host) 1 else 2
 
     fun handshake(): GbaMultiPak {
-        val hello = byteArrayOf(71, 66, 65, 8, player.toByte())
+        val hello = byteArrayOf(71, 66, 65, 9, player.toByte())
         channel.send(hello)
         hello[4] = (3 - player).toByte()
         check(channel.receive(hello.size).contentEquals(hello)) { "Protocolo GBA Link incompatible." }
@@ -50,6 +52,8 @@ class GbaLink(private val channel: LanChannel, host: Boolean) {
         val buttons: Int,
         val event: Long,
         val queuedAt: Long = System.nanoTime(),
+        val checkFrame: Int = Serial.NO_CHECK,
+        val digest: Long = 0L,
     )
 
     /** One reader and one writer own the socket after the capability exchange. */
@@ -63,6 +67,8 @@ class GbaLink(private val channel: LanChannel, host: Boolean) {
             private set
         private val closed = AtomicBoolean()
         private val failure = AtomicReference<Exception>()
+        private val digests = HashMap<Int, Long>()
+        private val pendingDigests = ConcurrentLinkedQueue<Pair<Int, Long>>()
         private val writer = Thread(::writeFrames, "GBA LAN send").apply { isDaemon = true }
         private val reader = Thread(::readFrames, "GBA LAN receive").apply { isDaemon = true }
 
@@ -71,8 +77,11 @@ class GbaLink(private val channel: LanChannel, host: Boolean) {
             reader.start()
         }
 
-        fun send(frame: Frame) {
+        fun send(original: Frame) {
             checkFailure()
+            val pending = pendingDigests.poll()
+            val frame = if (pending == null) original
+                else original.copy(checkFrame = pending.first, digest = pending.second)
             if (!closed.get()) {
                 check(outgoing.offer(frame)) { "La cola de envío GBA está llena." }
             }
@@ -88,6 +97,40 @@ class GbaLink(private val channel: LanChannel, host: Boolean) {
                 return frame
             }
         }
+        /** Core state digest: high 32 bits = GBA of P1, low 32 bits = GBA of P2. */
+        fun localDigest(number: Int, digest: Long) {
+            try {
+                compareDigest(number, digest)
+            } catch (error: Exception) {
+                fail(error)
+                return
+            }
+            pendingDigests.add(number to digest)
+        }
+
+        fun fail(error: Exception) {
+            if (closed.get()) return
+            failure.compareAndSet(null, error)
+            close()
+        }
+
+        @Synchronized private fun compareDigest(number: Int, digest: Long) {
+            val other = digests.remove(number)
+            if (other == null) {
+                check(digests.size < 8) { "Control de estado GBA pendiente." }
+                digests[number] = digest
+            } else if (other != digest) {
+                val p1 = (other ushr 32) != (digest ushr 32)
+                val p2 = (other and 0xffffffffL) != (digest and 0xffffffffL)
+                val who = when {
+                    p1 && p2 -> "las dos GBA (P1 y P2)"
+                    p1 -> "la GBA de P1"
+                    else -> "la GBA de P2"
+                }
+                throw LanProtocolException("Desincronización GBA en el fotograma $number: difiere $who.")
+            }
+        }
+
         fun takeEvent(): Frame? = events.poll()
 
         fun checkFailure() {
@@ -100,6 +143,7 @@ class GbaLink(private val channel: LanChannel, host: Boolean) {
                 val frame = outgoing.take()
                 packet.clear()
                 packet.putLong(frame.number).putShort(frame.buttons.toShort()).putLong(frame.event)
+                    .putInt(frame.checkFrame).putLong(frame.digest)
                 val now = System.nanoTime()
                 sendQueueNanos = now - frame.queuedAt
                 channel.send(packet.array())
@@ -114,8 +158,11 @@ class GbaLink(private val channel: LanChannel, host: Boolean) {
                 val number = packet.long
                 val buttons = packet.short.toInt() and 0xffff
                 val event = packet.long
+                val checkFrame = packet.int
+                val digest = packet.long
                 check(number == expected++) { "Fotograma Multi-Pak inesperado." }
                 check(validEvent(event)) { "Evento SIO inválido." }
+                if (checkFrame != NO_CHECK) compareDigest(checkFrame, digest)
                 val frame = Frame(number, buttons, event)
                 // Inputs keep their two-frame delay. Cable events preserve TCP order
                 // and can be applied at the next boundary in either direction.
@@ -159,7 +206,8 @@ class GbaLink(private val channel: LanChannel, host: Boolean) {
 
         companion object {
             const val NO_EVENT = -1L
-            private const val PACKET_SIZE = 18
+            const val NO_CHECK = -1
+            private const val PACKET_SIZE = 30
             private const val QUEUE_CAPACITY = 256
         }
     }
