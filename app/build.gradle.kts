@@ -4,6 +4,7 @@ plugins {
 }
 
 val mgbaSioSource = providers.gradleProperty("mgbaSioSource").orNull
+val gpspSource = providers.gradleProperty("gpspSource").orNull
 
 android {
     namespace = "com.multiemulan.app"
@@ -21,13 +22,19 @@ android {
                 targets += "mgba_libretro"
             }
         }
+        if (gpspSource != null) {
+            externalNativeBuild.cmake {
+                arguments += "-DGPSP_SOURCE=${rootProject.file(gpspSource).invariantSeparatorsPath}"
+                targets += "gpsp_rfu"
+            }
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
     }
 
-    if (mgbaSioSource != null) {
+    if (mgbaSioSource != null || gpspSource != null) {
         externalNativeBuild.cmake {
             path = file("src/main/cpp/CMakeLists.txt")
         }

@@ -24,6 +24,8 @@ MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público
 
 ## Estado actual
 
+- **GBA inalámbrico (gpSP, experimental, sin probar)**. Puente nativo `gpsp_rfu_jni.c` que compila gpSP (`-PgpspSource`) como `libmultiemu_gpsp_rfu.so` y atiende la interfaz netpacket de libretro, que libretro-kmp no ofrece. Emula el Conector inalámbrico de GBA para la sala Unión; el cable sigue en mGBA. Falta la sesión Kotlin, las salas y la interfaz. gpSP es GPLv2 o posterior en la mayoría de archivos, pero `libretro.c` y otros no traen cabecera: compatibilidad con GPLv3 sin confirmar, solo uso personal y sin release.
+
 - **GBA LAN, desincronización (sin probar en dos equipos)**. Cada 300 fotogramas ambos teléfonos guardan el estado de las dos GBA emuladas en orden P1, P2 desde mgba_sio_jni.c (`GbaSio.state`, ABI 7) y se envían un resumen por GBA dentro del paquete de fotograma. Si difiere, la sesión se detiene e indica P1 o P2. Falta descartar falsos positivos entre el núcleo principal y el par.
 
 - **GBA LAN, ROM idéntica (sin probar en dos equipos)**. Tras negociar SIO, cada extremo envía el SHA-256 de su .gba y rechaza la sala si difiere. El saludo GBA pasa a la versión 9.
