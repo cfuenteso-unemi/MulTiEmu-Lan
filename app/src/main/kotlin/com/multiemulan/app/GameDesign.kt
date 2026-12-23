@@ -143,12 +143,13 @@ internal fun LibraryCard(theme: ConsoleThemeSpec, game: LibraryGame, cover: Imag
 }
 
 @Composable
-internal fun HomeDock(theme: ConsoleThemeSpec, ready: Boolean, lan: () -> Unit, pick: () -> Unit, ip: () -> Unit, settings: () -> Unit) {
+internal fun HomeDock(theme: ConsoleThemeSpec, ready: Boolean, lan: () -> Unit, pick: () -> Unit, ip: () -> Unit, settings: () -> Unit,
+    union: (() -> Unit)? = null) {
     Box(Modifier.fillMaxWidth().padding(4.dp), contentAlignment = Alignment.Center) {
         Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(theme.shape)
             .background(theme.surface.copy(alpha = .82f)).border(1.dp, theme.accent.copy(alpha = .35f), theme.shape)) {
-            listOf(Triple("Salas", "♟", lan), Triple("ROMs", "▤", pick),
-                Triple("Red / IP", "◎", ip), Triple("Ajustes", "⚙", settings)).forEach { (label, icon, action) ->
+            (listOf(Triple("Salas", "♟", lan)) + listOfNotNull(union?.let { Triple("Unión", "✦", it) }) + listOf(Triple("ROMs", "▤", pick),
+                Triple("Red / IP", "◎", ip), Triple("Ajustes", "⚙", settings))).forEach { (label, icon, action) ->
                 Column(Modifier.weight(1f).clickable(enabled = ready, onClick = action).padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(icon, color = theme.accent, fontSize = 22.sp)

@@ -107,6 +107,13 @@ static bool brEnvironment(unsigned cmd, void* data) {
         brNet = (const struct retro_netpacket_callback*) data;
         return true;
     }
+    if (cmd == RETRO_ENVIRONMENT_GET_VARIABLE && data) {
+        struct retro_variable* variable = (struct retro_variable*) data;
+        if (variable->key && !strcmp(variable->key, "gpsp_serial")) {
+            variable->value = "rfu";
+            return true;
+        }
+    }
     return brHostEnv ? brHostEnv(cmd, data) : false;
 }
 

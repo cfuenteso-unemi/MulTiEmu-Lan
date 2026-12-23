@@ -19,7 +19,7 @@ import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-private val coreThread = Executors.newSingleThreadExecutor { task -> Thread(task, "FCEUmm") }
+internal val coreThread = Executors.newSingleThreadExecutor { task -> Thread(task, "FCEUmm") }
 
 class FceummSession(
     context: Context,

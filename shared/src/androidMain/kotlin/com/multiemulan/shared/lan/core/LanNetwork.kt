@@ -2,6 +2,7 @@ package com.multiemulan.shared.lan.core
 
 import com.multiemulan.shared.Console
 import com.multiemulan.shared.lan.gba.GbaLink
+import com.multiemulan.shared.lan.gba.GbaWireless
 import com.multiemulan.shared.lan.snes.SNES_SERVICE
 
 import android.content.Context
@@ -143,11 +144,11 @@ class LanDiscovery(context: Context) {
 
     private var probes: ExecutorService? = null
 
-    fun advertise(console: Console, game: String, probePort: Int? = null, onError: (String) -> Unit) {
+    fun advertise(console: Console, game: String, probePort: Int? = null, wireless: Boolean = false, onError: (String) -> Unit) {
         stop()
         val info = NsdServiceInfo().apply {
             serviceName = Build.MODEL.take(16).ifBlank { "Android" }
-            serviceType = service(console)
+            serviceType = if (wireless) GbaWireless.SERVICE else service(console)
             port = LAN_PORT
             probePort?.let { setAttribute("echo", it.toString()) }
             setAttribute("console", console.name)
@@ -167,7 +168,7 @@ class LanDiscovery(context: Context) {
         nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
     }
 
-    fun browse(console: Console, onRooms: (List<LanRoom>) -> Unit, onError: (String) -> Unit) {
+    fun browse(console: Console, onRooms: (List<LanRoom>) -> Unit, onError: (String) -> Unit, wireless: Boolean = false) {
         stop()
         probes = Executors.newFixedThreadPool(2)
         multicast = wifi?.createMulticastLock("MulTiEmu LAN")?.apply { acquire() }
@@ -205,7 +206,7 @@ class LanDiscovery(context: Context) {
             override fun onStopDiscoveryFailed(type: String, code: Int) = Unit
         }
         discovery = listener
-        nsd.discoverServices(service(console), NsdManager.PROTOCOL_DNS_SD, listener)
+        nsd.discoverServices(if (wireless) GbaWireless.SERVICE else service(console), NsdManager.PROTOCOL_DNS_SD, listener)
     }
 
     private fun resolveNext(onRooms: (List<LanRoom>) -> Unit, onError: (String) -> Unit) {

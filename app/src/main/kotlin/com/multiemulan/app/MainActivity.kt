@@ -82,6 +82,7 @@ import com.multiemulan.shared.AppLog
 import com.multiemulan.shared.LanOutputStats
 import com.multiemulan.shared.LanPerformance
 import com.multiemulan.shared.FceummSession
+import com.multiemulan.shared.GpspSession
 import com.multiemulan.shared.Console
 import com.multiemulan.shared.CoreSpec
 import com.multiemulan.shared.CoreStore
@@ -95,6 +96,7 @@ import com.multiemulan.shared.lan.core.LanSocket
 import com.multiemulan.shared.lan.gba.GbaLink
 import com.multiemulan.shared.lan.gba.GbaMultiPak
 import com.multiemulan.shared.lan.gba.GbaSioUnavailable
+import com.multiemulan.shared.lan.gba.GbaWireless
 import com.multiemulan.shared.lan.snes.NesLockstep
 import com.multiemulan.shared.lan.core.lanAddresses
 import com.multiemulan.shared.NesButton
@@ -362,7 +364,7 @@ class MainActivity : ComponentActivity() {
                         if (settings) SettingsDialog(false) { settings = false }
                         if (lanMenuOpen) AlertDialog(shape = theme.shape, containerColor = theme.surface,
                             onDismissRequest = { lanMenuOpen = false },
-                            title = { Text("Salas multijugador LAN") },
+                            title = { Text(if (wirelessMode) "Sala Unión · inalámbrico" else "Salas multijugador LAN") },
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
                                     Text(flow.selected?.name.orEmpty())
@@ -473,7 +475,10 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
-                    HomeDock(theme, ready, ::lanMenu, pick, { if (flow.menuGame == null) pick() else browseLan() }, { settings = true })
+                    HomeDock(theme, ready, ::lanMenu, pick,
+                        { if (flow.menuGame == null) pick() else { wirelessMode = false; browseLan() } },
+                        { settings = true },
+                        union = if (flow.menuGame?.core?.console == Console.GBA) ({ wirelessMenu() }) else null)
                     }
                 }
             }
@@ -539,8 +544,24 @@ class MainActivity : ComponentActivity() {
     )
     private var metrics by mutableStateOf(false)
     private val keys = mutableMapOf<Int, NesButton>()
+    private var wirelessMode by mutableStateOf(false)
+
+    private fun wirelessMenu() {
+        AppLog.record("UI", "Menú Unión inalámbrico")
+        val selected = flow.menuGame ?: return
+        if (selected.core.console != Console.GBA) return
+        if (!File(applicationInfo.nativeLibraryDir, "libmultiemu_gpsp_rfu.so").isFile) {
+            lanError = "El modo inalámbrico no está incluido en esta compilación."
+            return
+        }
+        lanError = null
+        wirelessMode = true
+        lanMenuOpen = true
+    }
+
     private fun lanMenu() {
         AppLog.record("UI", "Menú LAN")
+        wirelessMode = false
         if (flow.menuGame == null) selectRom.launch(arrayOf("*/*")) else lanMenuOpen = true
     }
 
@@ -809,7 +830,7 @@ class MainActivity : ComponentActivity() {
             lan.browse(selected.core.console, { rooms = it }, {
                 AppLog.record("ERR", "Búsqueda LAN: $it")
                 lanError = it
-            })
+            }, wirelessMode)
         } catch (failure: RuntimeException) {
             AppLog.record("ERR", "Búsqueda LAN", failure)
             lanError = networkMessage(failure)
@@ -843,6 +864,7 @@ class MainActivity : ComponentActivity() {
         stopLan()
         stopGame()
         flow = flow.select(previous)
+        wirelessMode = false
         startLan(isHost, remote, reconnect = true)
     }
 
@@ -869,7 +891,7 @@ class MainActivity : ComponentActivity() {
                         if (pending === socket) {
                             lanStatus = "${selected.core.console.label} · IP del host: $ips · Esperando jugador 2"
                             try {
-                                lan.advertise(selected.core.console, selected.name, listener.probePort) {
+                                lan.advertise(selected.core.console, selected.name, listener.probePort, wirelessMode) {
                                     AppLog.record("ERR", "Anuncio LAN: $it")
                                     if (pending === socket) lanError = it
                                 }
@@ -884,13 +906,14 @@ class MainActivity : ComponentActivity() {
                     socket.connect(checkNotNull(remote))
                 }
                 AppLog.record("LAN", "${if (isHost) "Jugador unido" else "Conectado"} · ${socket.peerEndpoint}")
-                val multiPak = if (selected.core.console == Console.GBA) {
+                val radio = if (wirelessMode) GbaWireless.handshake(socket, isHost) else null
+                val multiPak = if (selected.core.console == Console.GBA && radio == null) {
                     GbaLink(socket, isHost).handshake()
                 } else null
                 runOnUiThread {
                     if (pending === socket) {
                         lan.stop()
-                        startLanGame(socket, isHost, remote, selected, reconnect, multiPak)
+                        startLanGame(socket, isHost, remote, selected, reconnect, multiPak, radio)
                     } else socket.close()
                 }
             } catch (failure: Exception) {
@@ -902,7 +925,7 @@ class MainActivity : ComponentActivity() {
                     if (pending === socket) {
                         stopLan()
                         lanError = if (selected.core.console == Console.GBA && failure !is LanPeerDisconnected) {
-                            "Error SIO · ${networkMessage(failure)}"
+                            (if (wirelessMode) "Error inalámbrico · " else "Error SIO · ") + networkMessage(failure)
                         } else networkMessage(failure)
                     }
                 }
@@ -917,22 +940,39 @@ class MainActivity : ComponentActivity() {
         selected: SelectedGame,
         reconnect: Boolean,
         multiPak: GbaMultiPak?,
+        radio: GbaWireless? = null,
     ) {
         player = if (isHost) 1 else 2
         val output = GameOutput(profiles.getValue(selected.core.console), "${selected.core.console.label} P$player",
-            keepCoreRunning = multiPak != null) {}
+            keepCoreRunning = multiPak != null || radio != null) {}
         val sioRtt = multiPak?.let { "%.1f".format(it.rttNanos / 1e6) }
         fun showGame() {
             AppLog.record("LAN", "Inicio P$player · ${socket.peerEndpoint} · ${selected.name}")
             flow = flow.connected()
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            lanStatus = sioRtt?.let { "SIO activo · RTT $it ms" }
+            lanStatus = sioRtt?.let { "SIO activo · RTT $it ms" } ?: radio?.let { "Unión inalámbrica · P$player" }
             game = output
         }
         if (multiPak == null) showGame()
         else lanStatus = "Conectando SIO… · RTT $sioRtt ms"
         @Suppress("DEPRECATION")
         val version = packageManager.getPackageInfo(packageName, 0).versionCode
+        if (radio != null) {
+            session = GpspSession(applicationContext, output, { selected.file }, radio,
+                dataFiles = ConsoleFiles(applicationContext, tree, Console.GBA),
+                gbaUsesSrm = profiles.getValue(Console.GBA).value("saveFormat") == 1,
+                romTitle = selected.name,
+                onStorageMessage = { message -> runOnUiThread { storageMessage = message } },
+            ) { failure ->
+                runOnUiThread {
+                    if (pending === socket) {
+                        stopLan()
+                        lanError = "Unión inalámbrica · ${networkMessage(failure)}"
+                    }
+                }
+            }
+            return
+        }
         session = FceummSession(applicationContext, output, false, {
             if (!reconnect) {
                 val extension = selected.file.extension
