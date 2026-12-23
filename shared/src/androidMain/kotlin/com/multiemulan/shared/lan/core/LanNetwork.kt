@@ -12,12 +12,16 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import java.io.DataInputStream
+import java.io.EOFException
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 private fun service(console: Console) = when (console) {
     Console.NES -> "_multiemu._tcp"
@@ -25,9 +29,20 @@ private fun service(console: Console) = when (console) {
     Console.GBA -> GbaLink.SERVICE
 }
 
-data class LanRoom(val name: String, val game: String, val address: String, val console: Console?)
+data class LanRoom(
+    val name: String,
+    val game: String,
+    val address: String,
+    val console: Console?,
+    val rttMs: Double? = null,
+    val measuring: Boolean = false,
+)
 
-class LanSocket : LanChannel {
+class LanPeerDisconnected(cause: IOException? = null) : IOException("El otro jugador se desconectó.", cause)
+
+class LanSocket(context: Context? = null) : LanChannel {
+    private val wifi = context?.applicationContext?.getSystemService(WifiManager::class.java)
+    private var sessionLock: WifiManager.WifiLock? = null
     private val socket = Socket()
     private var connected = socket
 
@@ -47,32 +62,59 @@ class LanSocket : LanChannel {
                 throw IOException("Conexión cancelada.")
             }
             connected = peer
+            @Suppress("DEPRECATION")
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            sessionLock = wifi?.createWifiLock(mode, "MulTiEmu:session")?.apply { acquire() }
         }
         peer.tcpNoDelay = true
         peer.soTimeout = 5000
     }
 
-    override fun send(bytes: ByteArray) = connected.getOutputStream().write(bytes)
+    val peerEndpoint: String
+        get() = connected.remoteSocketAddress?.toString()?.removePrefix("/") ?: "?"
 
-    override fun receive(size: Int): ByteArray =
+    override fun send(bytes: ByteArray) = exchange { connected.getOutputStream().write(bytes) }
+
+    override fun receive(size: Int): ByteArray = exchange {
         ByteArray(size).also { DataInputStream(connected.getInputStream()).readFully(it) }
+    }
+
+    private inline fun <T> exchange(io: () -> T): T {
+        try {
+            return io()
+        } catch (failure: EOFException) {
+            close()
+            throw LanPeerDisconnected(failure)
+        } catch (failure: SocketException) {
+            close()
+            throw LanPeerDisconnected(failure)
+        }
+    }
 
     @Synchronized
     override fun close() {
         runCatching { connected.close() }
         runCatching { socket.close() }
+        sessionLock?.release()
+        sessionLock = null
     }
 }
 
 class LanHost : AutoCloseable {
     val server = ServerSocket()
 
-    fun bind() {
+    private var echo: RoomEcho? = null
+    val probePort get() = echo?.port
+
+    @Synchronized fun bind() {
         server.reuseAddress = true
         server.bind(InetSocketAddress(LAN_PORT), 1)
+        echo = try { RoomEcho() } catch (_: IOException) { null }
     }
 
-    override fun close() {
+    @Synchronized override fun close() {
+        echo?.close()
         runCatching { server.close() }
     }
 }
@@ -99,12 +141,15 @@ class LanDiscovery(context: Context) {
     private var registration: NsdManager.RegistrationListener? = null
     private var multicast: WifiManager.MulticastLock? = null
 
-    fun advertise(console: Console, game: String, onError: (String) -> Unit) {
+    private var probes: ExecutorService? = null
+
+    fun advertise(console: Console, game: String, probePort: Int? = null, onError: (String) -> Unit) {
         stop()
         val info = NsdServiceInfo().apply {
             serviceName = Build.MODEL.take(16).ifBlank { "Android" }
             serviceType = service(console)
             port = LAN_PORT
+            probePort?.let { setAttribute("echo", it.toString()) }
             setAttribute("console", console.name)
             setAttribute("game", game.take(60))
         }
@@ -124,6 +169,7 @@ class LanDiscovery(context: Context) {
 
     fun browse(console: Console, onRooms: (List<LanRoom>) -> Unit, onError: (String) -> Unit) {
         stop()
+        probes = Executors.newFixedThreadPool(2)
         multicast = wifi?.createMulticastLock("MulTiEmu LAN")?.apply { acquire() }
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(type: String) {
@@ -170,15 +216,30 @@ class LanDiscovery(context: Context) {
         val owner = discovery
         fun finished(resolved: NsdServiceInfo?) {
             main.post {
+                if (discovery !== owner || resolving !== service) return@post
                 resolving = null
-                val address = resolved?.host?.hostAddress
-                if (discovery === owner && address != null && resolved.port == LAN_PORT &&
+                val host = resolved?.host
+                val address = host?.hostAddress
+                if (resolved != null && host != null && address != null && resolved.port == LAN_PORT &&
                     service.serviceName in found
                 ) {
                     val game = resolved.attributes["game"]?.decodeToString().orEmpty()
                     val consoleId = resolved.attributes["console"]?.decodeToString()
                     val console = Console.entries.firstOrNull { it.name == consoleId }
-                    rooms[service.serviceName] = LanRoom(service.serviceName, game, address, console)
+                    val port = resolved.attributes["echo"]?.decodeToString()?.toIntOrNull()?.takeIf { it in 1..65535 }
+                    val room = LanRoom(service.serviceName, game, address, console, measuring = port != null)
+                    rooms[room.name] = room
+                    if (port != null) {
+                        probes?.execute {
+                            val rtt = try { measureRoomRtt(host, port) } catch (_: IOException) { null }
+                            main.post {
+                                if (discovery === owner && rooms[room.name] === room) {
+                                    rooms[room.name] = room.copy(rttMs = rtt, measuring = false)
+                                    onRooms(rooms.values.toList())
+                                }
+                            }
+                        }
+                    }
                     onRooms(rooms.values.toList())
                 }
                 resolveNext(onRooms, onError)
@@ -202,6 +263,9 @@ class LanDiscovery(context: Context) {
         discovery = null
         registration = null
         multicast = null
+        probes?.shutdownNow()
+        probes = null
+        resolving = null
         rooms.clear()
         queue.clear()
         found.clear()

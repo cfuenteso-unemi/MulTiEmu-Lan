@@ -10,6 +10,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import com.multiemulan.shared.lan.core.PING_COUNT
 import com.multiemulan.shared.lan.core.Timing
 import kotlin.math.ceil
 
@@ -23,7 +24,8 @@ class LanPipeline(private val session: NesLockstep, private val frameNs: Long) :
     private val hashWorker = Executors.newSingleThreadExecutor { Thread(it, "LAN SHA").apply { priority = Thread.MIN_PRIORITY } }
     @Volatile private var closed = false
     private val timing = Timing()
-    val rtt get() = timing.rtt
+    @Volatile var rtt = -1L
+        private set
     val jitter get() = timing.jitter
     @Volatile var hashTime = 0L
         private set
@@ -56,6 +58,9 @@ class LanPipeline(private val session: NesLockstep, private val frameNs: Long) :
         }
     }
 
+    private val pingSamples = LongArray(PING_COUNT)
+    private var sampleIndex = 0
+    private var sampleCount = 0
     private var pingToken = -1
     private var pingStart = 0L
 
@@ -87,9 +92,17 @@ class LanPipeline(private val session: NesLockstep, private val frameNs: Long) :
                 PONG -> synchronized(this) {
                     check(number == pingToken && pingStart != 0L)
                     val elapsed = System.nanoTime() - pingStart
-                    timing.observe(elapsed, ::observeDelay)
                     pingStart = 0
-                    pingToken = -1
+                    pingSamples[sampleIndex] = elapsed
+                    sampleIndex = (sampleIndex + 1) % pingSamples.size
+                    if (sampleCount < pingSamples.size) sampleCount++
+                    if (sampleCount == pingSamples.size) {
+                        rtt = pingSamples.sortedArray()[sampleCount / 2]
+                        timing.observe(elapsed, ::observeDelay)
+                        pingToken = -1
+                    } else {
+                        send(PING, pingToken)
+                    }
                 }
                 HASH -> compare(number, session.channel.receive(32))
                 else -> throw IOException("Mensaje LAN desconocido.")

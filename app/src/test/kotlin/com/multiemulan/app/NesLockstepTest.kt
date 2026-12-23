@@ -8,6 +8,7 @@ import com.multiemulan.shared.lan.snes.NesInputs
 import com.multiemulan.shared.lan.snes.NesLockstep
 import com.multiemulan.shared.lan.snes.LanPipeline
 import com.multiemulan.shared.lan.gba.GbaLink
+import com.multiemulan.shared.lan.gba.GbaMultiPak
 import java.io.DataInputStream
 import java.net.ServerSocket
 import java.net.Socket
@@ -26,28 +27,30 @@ class NesLockstepTest {
     }
 
     @Test
-    fun gbaEndpointsKeepSeparateTimedWords() {
+    fun gbaPeersShareRtcAndDelayInputsByTwoFrames() {
         ServerSocket(0).use { server ->
             Socket("127.0.0.1", server.localPort).use { client ->
                 server.accept().use { accepted ->
                     client.soTimeout = 2000
                     accepted.soTimeout = 2000
-                    val host = GbaLink(channel(accepted), true)
-                    val guest = GbaLink(channel(client), false)
-                    val first = GbaLink.Transfer(1024L, 0xabcd)
-                    val second = GbaLink.Transfer(1088L, 0x1234)
-                    val peer = java.util.concurrent.FutureTask {
-                        guest.handshake()
-                        guest.enqueueLocal(second)
-                        guest.exchange()
-                        guest.pollRemote()
-                    }
+                    fun play(socket: Socket, host: Boolean): List<Pair<Long, GbaMultiPak.Inputs>> =
+                        GbaLink(channel(socket), host).handshake().use { session ->
+                            buildList {
+                                repeat(3) {
+                                    session.advance(if (host) 0xabcd else 0x1234, { rtc, inputs ->
+                                        add(rtc to inputs)
+                                    }, { byteArrayOf() }, { byteArrayOf(1) })
+                                }
+                            }
+                        }
+
+                    val peer = java.util.concurrent.FutureTask { play(client, false) }
                     Thread(peer).start()
-                    host.handshake()
-                    host.enqueueLocal(first)
-                    host.exchange()
-                    assertEquals(second, host.pollRemote())
-                    assertEquals(first, peer.get(2, java.util.concurrent.TimeUnit.SECONDS))
+                    val frames = play(accepted, true)
+                    assertEquals(frames, peer.get(2, java.util.concurrent.TimeUnit.SECONDS))
+                    assertEquals(listOf(GbaMultiPak.Inputs(0, 0), GbaMultiPak.Inputs(0, 0),
+                        GbaMultiPak.Inputs(0xabcd, 0x1234)), frames.map { it.second })
+                    assertTrue(frames[2].first > frames[0].first)
                 }
             }
         }

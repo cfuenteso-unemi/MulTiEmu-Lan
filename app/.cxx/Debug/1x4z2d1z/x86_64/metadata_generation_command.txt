@@ -1,0 +1,19 @@
+                        -HC:\dev\MulTiEmu-Lan\app\src\main\cpp
+-DCMAKE_SYSTEM_NAME=Android
+-DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+-DCMAKE_SYSTEM_VERSION=26
+-DANDROID_PLATFORM=android-26
+-DANDROID_ABI=x86_64
+-DCMAKE_ANDROID_ARCH_ABI=x86_64
+-DANDROID_NDK=C:\Users\Carloss\AppData\Local\Android\Sdk\ndk\28.2.13676358
+-DCMAKE_ANDROID_NDK=C:\Users\Carloss\AppData\Local\Android\Sdk\ndk\28.2.13676358
+-DCMAKE_TOOLCHAIN_FILE=C:\Users\Carloss\AppData\Local\Android\Sdk\ndk\28.2.13676358\build\cmake\android.toolchain.cmake
+-DCMAKE_MAKE_PROGRAM=C:\Users\Carloss\AppData\Local\Android\Sdk\cmake\3.22.1\bin\ninja.exe
+-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=C:\dev\MulTiEmu-Lan\app\build\intermediates\cxx\Debug\1x4z2d1z\obj\x86_64
+-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=C:\dev\MulTiEmu-Lan\app\build\intermediates\cxx\Debug\1x4z2d1z\obj\x86_64
+-DCMAKE_BUILD_TYPE=Debug
+-BC:\dev\MulTiEmu-Lan\app\.cxx\Debug\1x4z2d1z\x86_64
+-GNinja
+-DMGBA_SIO_SOURCE=C:/dev/mgba
+                        Build command args: []
+                        Version: 2

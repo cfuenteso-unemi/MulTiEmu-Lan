@@ -144,3 +144,12 @@ En v0.10.0 comprobar además dock y portadas en ambas orientaciones, teclado P2 
 - `me.zhanghai.android.libarchive:library:1.1.6`: [Apache-2.0 para el enlace Java/JNI](https://central.sonatype.com/artifact/me.zhanghai.android.libarchive/library). El motor nativo usa principalmente [BSD-2-Clause, con excepciones por archivo](https://github.com/libarchive/libarchive/blob/master/COPYING).
 - `dev.kotlinds:libretro-kmp:0.1.2`: Apache-2.0, según el POM del artefacto y el [repositorio](https://github.com/kotlinds/libretro-kmp).
 - `FCEUmm` (`libfceumm_libretro_android.so`): GPLv2 (libretro / FCEUX).
+
+## Referencias externas (solo lectura)
+Repos en `C:\dev\ref-*`. No modificar, compilar ni hacer git en ellos.
+Para copiar/adaptar código puntual, añadir atribución GPLv3.
+Mapas:
+- `docs/referencias/ref-Arcadune.md` (UI, skins, audio)
+- `docs/referencias/ref-Lemuroid.md` (controles, SAF, cores)
+- `docs/referencias/ref-RetroStation.md` (red LAN, gpSP, GBA Link)
+- `docs/referencias/ref-mgba-wifi-link.md` (mGBA Multi-Pak, RTC)

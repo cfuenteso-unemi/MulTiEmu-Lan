@@ -1,0 +1,82 @@
+Determining if the function snprintf_l exists failed with the following output:
+Change Dir: C:/dev/MulTiEmu-Lan/app/.cxx/Debug/1x4z2d1z/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):C:\Users\Carloss\AppData\Local\Android\Sdk\cmake\3.22.1\bin\ninja.exe cmTC_770dd && [1/2] Building C object CMakeFiles/cmTC_770dd.dir/CheckFunctionExists.c.o
+[2/2] Linking C executable cmTC_770dd
+FAILED: cmTC_770dd 
+cmd.exe /C "cd . && C:\Users\Carloss\AppData\Local\Android\Sdk\ndk\28.2.13676358\toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe --target=x86_64-none-linux-android26 --sysroot=C:/Users/Carloss/AppData/Local/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/sysroot -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -Wall -Wextra -Wno-missing-field-initializers -Werror=implicit-function-declaration -Werror=implicit-int -fwrapv -DCHECK_FUNCTION_EXISTS=snprintf_l -static-libstdc++ -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments CMakeFiles/cmTC_770dd.dir/CheckFunctionExists.c.o -o cmTC_770dd  -latomic -lm && cd ."
+ld.lld: error: undefined symbol: snprintf_l
+>>> referenced by CheckFunctionExists.c:17 (C:/Users/Carloss/AppData/Local/Android/Sdk/cmake/3.22.1/share/cmake-3.22/Modules/CheckFunctionExists.c:17)
+>>>               CMakeFiles/cmTC_770dd.dir/CheckFunctionExists.c.o:(main)
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
+ninja: build stopped: subcommand failed.
+
+
+
+Determining if the function popcount32 exists failed with the following output:
+Change Dir: C:/dev/MulTiEmu-Lan/app/.cxx/Debug/1x4z2d1z/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):C:\Users\Carloss\AppData\Local\Android\Sdk\cmake\3.22.1\bin\ninja.exe cmTC_a1134 && [1/2] Building C object CMakeFiles/cmTC_a1134.dir/CheckFunctionExists.c.o
+[2/2] Linking C executable cmTC_a1134
+FAILED: cmTC_a1134 
+cmd.exe /C "cd . && C:\Users\Carloss\AppData\Local\Android\Sdk\ndk\28.2.13676358\toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe --target=x86_64-none-linux-android26 --sysroot=C:/Users/Carloss/AppData/Local/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/sysroot -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -Wall -Wextra -Wno-missing-field-initializers -Werror=implicit-function-declaration -Werror=implicit-int -fwrapv -DCHECK_FUNCTION_EXISTS=popcount32 -static-libstdc++ -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments CMakeFiles/cmTC_a1134.dir/CheckFunctionExists.c.o -o cmTC_a1134  -latomic -lm && cd ."
+ld.lld: error: undefined symbol: popcount32
+>>> referenced by CheckFunctionExists.c:17 (C:/Users/Carloss/AppData/Local/Android/Sdk/cmake/3.22.1/share/cmake-3.22/Modules/CheckFunctionExists.c:17)
+>>>               CMakeFiles/cmTC_a1134.dir/CheckFunctionExists.c.o:(main)
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
+ninja: build stopped: subcommand failed.
+
+
+
+Determining if files pthread_np.h exist failed with the following output:
+Change Dir: C:/dev/MulTiEmu-Lan/app/.cxx/Debug/1x4z2d1z/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):C:\Users\Carloss\AppData\Local\Android\Sdk\cmake\3.22.1\bin\ninja.exe cmTC_2dc23 && [1/2] Building C object CMakeFiles/cmTC_2dc23.dir/HAVE_PTHREAD_NP_H.c.o
+FAILED: CMakeFiles/cmTC_2dc23.dir/HAVE_PTHREAD_NP_H.c.o 
+C:\Users\Carloss\AppData\Local\Android\Sdk\ndk\28.2.13676358\toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe --target=x86_64-none-linux-android26 --sysroot=C:/Users/Carloss/AppData/Local/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/sysroot   -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -Wall -Wextra -Wno-missing-field-initializers -Werror=implicit-function-declaration -Werror=implicit-int -fwrapv -pthread  -fPIE -std=c11 -MD -MT CMakeFiles/cmTC_2dc23.dir/HAVE_PTHREAD_NP_H.c.o -MF CMakeFiles\cmTC_2dc23.dir\HAVE_PTHREAD_NP_H.c.o.d -o CMakeFiles/cmTC_2dc23.dir/HAVE_PTHREAD_NP_H.c.o -c C:/dev/MulTiEmu-Lan/app/.cxx/Debug/1x4z2d1z/x86_64/CMakeFiles/CheckIncludeFiles/HAVE_PTHREAD_NP_H.c
+C:/dev/MulTiEmu-Lan/app/.cxx/Debug/1x4z2d1z/x86_64/CMakeFiles/CheckIncludeFiles/HAVE_PTHREAD_NP_H.c:2:10: fatal error: 'pthread_np.h' file not found
+    2 | #include <pthread_np.h>
+      |          ^~~~~~~~~~~~~~
+1 error generated.
+ninja: build stopped: subcommand failed.
+
+
+Source:
+/* */
+#include <pthread_np.h>
+
+
+int main(void){return 0;}
+
+Determining if the function pthread_set_name_np exists failed with the following output:
+Change Dir: C:/dev/MulTiEmu-Lan/app/.cxx/Debug/1x4z2d1z/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):C:\Users\Carloss\AppData\Local\Android\Sdk\cmake\3.22.1\bin\ninja.exe cmTC_62d7f && [1/2] Building C object CMakeFiles/cmTC_62d7f.dir/CheckFunctionExists.c.o
+[2/2] Linking C executable cmTC_62d7f
+FAILED: cmTC_62d7f 
+cmd.exe /C "cd . && C:\Users\Carloss\AppData\Local\Android\Sdk\ndk\28.2.13676358\toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe --target=x86_64-none-linux-android26 --sysroot=C:/Users/Carloss/AppData/Local/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/sysroot -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -Wall -Wextra -Wno-missing-field-initializers -Werror=implicit-function-declaration -Werror=implicit-int -fwrapv -pthread -DCHECK_FUNCTION_EXISTS=pthread_set_name_np -static-libstdc++ -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments CMakeFiles/cmTC_62d7f.dir/CheckFunctionExists.c.o -o cmTC_62d7f  -latomic -lm && cd ."
+ld.lld: error: undefined symbol: pthread_set_name_np
+>>> referenced by CheckFunctionExists.c:17 (C:/Users/Carloss/AppData/Local/Android/Sdk/cmake/3.22.1/share/cmake-3.22/Modules/CheckFunctionExists.c:17)
+>>>               CMakeFiles/cmTC_62d7f.dir/CheckFunctionExists.c.o:(main)
+>>> did you mean: pthread_setname_np
+>>> defined in: C:/Users/Carloss/AppData/Local/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/lib/x86_64-linux-android/26/libc.so
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
+ninja: build stopped: subcommand failed.
+
+
+
+Determining if the function crc32 exists failed with the following output:
+Change Dir: C:/dev/MulTiEmu-Lan/app/.cxx/Debug/1x4z2d1z/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):C:\Users\Carloss\AppData\Local\Android\Sdk\cmake\3.22.1\bin\ninja.exe cmTC_18914 && [1/2] Building C object CMakeFiles/cmTC_18914.dir/CheckFunctionExists.c.o
+[2/2] Linking C executable cmTC_18914
+FAILED: cmTC_18914 
+cmd.exe /C "cd . && C:\Users\Carloss\AppData\Local\Android\Sdk\ndk\28.2.13676358\toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe --target=x86_64-none-linux-android26 --sysroot=C:/Users/Carloss/AppData/Local/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/sysroot -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -Wall -Wextra -Wno-missing-field-initializers -Werror=implicit-function-declaration -Werror=implicit-int -fwrapv -pthread -DCHECK_FUNCTION_EXISTS=crc32 -static-libstdc++ -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments CMakeFiles/cmTC_18914.dir/CheckFunctionExists.c.o -o cmTC_18914  -latomic -lm && cd ."
+ld.lld: error: undefined symbol: crc32
+>>> referenced by CheckFunctionExists.c:17 (C:/Users/Carloss/AppData/Local/Android/Sdk/cmake/3.22.1/share/cmake-3.22/Modules/CheckFunctionExists.c:17)
+>>>               CMakeFiles/cmTC_18914.dir/CheckFunctionExists.c.o:(main)
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
+ninja: build stopped: subcommand failed.
+
+
+

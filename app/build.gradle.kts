@@ -3,6 +3,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val mgbaSioSource = providers.gradleProperty("mgbaSioSource").orNull
+
 android {
     namespace = "com.multiemulan.app"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -11,11 +13,23 @@ android {
         applicationId = "com.multiemulan.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 11
-        versionName = "0.10.1"
+        versionCode = 22
+        versionName = "0.12.7"
+        if (mgbaSioSource != null) {
+            externalNativeBuild.cmake {
+                arguments += "-DMGBA_SIO_SOURCE=${rootProject.file(mgbaSioSource).invariantSeparatorsPath}"
+                targets += "mgba_libretro"
+            }
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+
+    if (mgbaSioSource != null) {
+        externalNativeBuild.cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
         }
     }
 

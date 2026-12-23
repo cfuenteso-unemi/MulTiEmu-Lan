@@ -1,0 +1,8 @@
+C:\dev\MulTiEmu-Lan\app\.cxx\Debug\1x4z2d1z\x86_64\mgba\CMakeFiles\mgba-version-info
+C:\dev\MulTiEmu-Lan\app\.cxx\Debug\1x4z2d1z\x86_64\mgba\CMakeFiles\mgba-version-info.rule
+C:\dev\MulTiEmu-Lan\app\.cxx\Debug\1x4z2d1z\x86_64\mgba\version.c
+C:\dev\mgba\src\util\vfs\vfs-mem.c
+C:\dev\mgba\src\util\vfs\vfs-fifo.c
+C:\dev\mgba\src\util\vfs\vfs-fd.c
+C:\dev\mgba\src\platform\posix\memory.c
+C:\dev\mgba\src\third-party\inih\ini.c

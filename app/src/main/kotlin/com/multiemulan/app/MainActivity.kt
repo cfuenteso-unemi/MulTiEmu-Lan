@@ -78,16 +78,23 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.multiemulan.shared.AppLog
+import com.multiemulan.shared.LanOutputStats
+import com.multiemulan.shared.LanPerformance
 import com.multiemulan.shared.FceummSession
 import com.multiemulan.shared.Console
 import com.multiemulan.shared.CoreSpec
 import com.multiemulan.shared.CoreStore
 import com.multiemulan.shared.InstalledCore
+import com.multiemulan.shared.lan.core.LAN_PORT
 import com.multiemulan.shared.lan.core.LanDiscovery
 import com.multiemulan.shared.lan.core.LanHost
+import com.multiemulan.shared.lan.core.LanPeerDisconnected
 import com.multiemulan.shared.lan.core.LanRoom
 import com.multiemulan.shared.lan.core.LanSocket
 import com.multiemulan.shared.lan.gba.GbaLink
+import com.multiemulan.shared.lan.gba.GbaMultiPak
+import com.multiemulan.shared.lan.gba.GbaSioUnavailable
 import com.multiemulan.shared.lan.snes.NesLockstep
 import com.multiemulan.shared.lan.core.lanAddresses
 import com.multiemulan.shared.NesButton
@@ -121,20 +128,25 @@ class MainActivity : ComponentActivity() {
                 if (previous != null && previous != uri) runCatching {
                     contentResolver.releasePersistableUriPermission(previous, ConsoleFiles.FLAGS)
                 }
+                AppLog.setTree(uri)
+                AppLog.record("APP", "Carpeta SAF preparada")
                 runOnUiThread { tree = uri; refreshLibrary(); storageMessage = "Carpeta preparada." }
             }.onFailure {
+                AppLog.record("ERR", "Preparación de carpeta SAF", it)
                 if (uri != tree) runCatching { contentResolver.releasePersistableUriPermission(uri, ConsoleFiles.FLAGS) }
                 runOnUiThread { storageMessage = "No se pudo preparar la carpeta: ${it.message}" }
             }
         }
     }
 
+    private var dynamicTheme by mutableStateOf(true)
     private val library by lazy { RomLibrary(applicationContext) }
     private var libraryGames by mutableStateOf(emptyList<LibraryGame>())
     private var artStatus by mutableStateOf<String?>(null)
     private var downloading by mutableStateOf(false)
 
     private fun setLibraryFilter(console: Console?) {
+        AppLog.record("UI", "Consola ${console?.label ?: "Todas"}")
         filter = console
         lanPrefs.edit().putString("libraryFilter", console?.name).apply()
     }
@@ -154,16 +166,23 @@ class MainActivity : ComponentActivity() {
                     }.forEach { library.keep(SelectedGame("ROM anterior.${it.extension}", it)) }
                     lanPrefs.edit().putBoolean("libraryMigrated", true).apply()
                 }
-                library.scan(root) { message -> runOnUiThread { storageMessage = message } }
+                library.scan(root) { message ->
+                    AppLog.record("ERR", "Biblioteca SAF: $message")
+                    runOnUiThread { storageMessage = message }
+                }
             }
             runOnUiThread {
                 if (!isDestroyed && root == tree) result.onSuccess { libraryGames = it }
-                    .onFailure { storageMessage = it.message }
+                    .onFailure {
+                        AppLog.record("ERR", "Lectura de biblioteca", it)
+                        storageMessage = it.message
+                    }
             }
         }
     }
 
     private fun rememberGame(selected: SelectedGame) {
+        AppLog.record("ROM", "Seleccionada ${selected.core.console.label} · ${selected.name}")
         flow = flow.select(selected)
         lanPrefs.edit().putString("libraryPath", selected.file.absolutePath).apply()
     }
@@ -180,7 +199,10 @@ class MainActivity : ComponentActivity() {
                 result.onSuccess {
                     rememberGame(it)
                     startLocal(it)
-                }.onFailure { importError = it.message }
+                }.onFailure {
+                    AppLog.record("ERR", "Apertura de ${entry.name}", it)
+                    importError = it.message
+                }
             }
         }
     }
@@ -273,6 +295,11 @@ class MainActivity : ComponentActivity() {
             android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT
         ))
         tree = lanPrefs.getString("tree", null)?.let(Uri::parse)
+        AppLog.start(applicationContext, tree)
+        val info = packageManager.getPackageInfo(packageName, 0)
+        val code = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)
+        AppLog.record("APP", "Inicio v${info.versionName} ($code)")
+        dynamicTheme = lanPrefs.getBoolean("dynamicTheme", true)
         downloadArt = lanPrefs.getBoolean("downloadArt", true)
         val activeExtension = lanPrefs.getString("activeExtension", "nes")
         savedGame("active", activeExtension, lanPrefs.getString("activeName", null))?.let {
@@ -296,22 +323,21 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Blue, surface = Color.White,
+            val activeConsole = if (game != null || lanMenuOpen || showRooms || pending != null) flow.selected?.core?.console else filter
+            val theme = consoleTheme(activeConsole.takeIf { dynamicTheme })
+            MaterialTheme(colorScheme = lightColorScheme(primary = theme.accent, surface = Color.White,
                 onSurface = Ink, secondary = Blue, surfaceContainerHigh = Color.White)) {
                 val output = game
                 if (output != null) PlayScreen(output) else BoxWithConstraints(Modifier.fillMaxSize()) {
-                    Waves()
+                    Waves(theme)
                     val ready = !importing && !managingCore && selection == null && pending == null
                     val pick = { selectRom.launch(arrayOf("*/*")) }
                     val location = tree
                     val messageHeight = maxHeight * .25f
                     val games = libraryGames.filter { filter == null || it.console == filter }
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                        LibraryHeader(filter, games.size, ready, downloading, ::setLibraryFilter,
+                        LibraryHeader(theme, filter, libraryGames, lanMenuOpen || showRooms || lanStatus != null || flow.mode == GameMode.LAN, ready, downloading, ::setLibraryFilter,
                             { showCores = true }, { downloadCovers(games) })
-                        val suffix = filter?.label?.let { " $it" }.orEmpty()
-                        Text((if (tree != null) "Carpeta preparada" else "Biblioteca local") +
-                            " · ${games.size} juegos$suffix", Modifier.align(Alignment.CenterHorizontally))
                         artStatus?.let { Text(it, Modifier.align(Alignment.CenterHorizontally)) }
                         androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
                             columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(116.dp),
@@ -326,7 +352,7 @@ class MainActivity : ComponentActivity() {
                                         runCatching { cover(entry, location, auto)?.asImageBitmap() }.getOrNull()
                                     }
                                 }
-                                LibraryCard(entry, bitmap, ready) { openLibrary(entry) }
+                                LibraryCard(theme, entry, bitmap, ready) { openLibrary(entry) }
                             }
                         }
                     Column(Modifier.fillMaxWidth().heightIn(max = messageHeight).verticalScroll(rememberScrollState()),
@@ -334,10 +360,17 @@ class MainActivity : ComponentActivity() {
                         if (tree == null) GlassAction(onClick = { chooseTree.launch(null) }) { Text("Elegir carpeta de emuladores") }
                         storageMessage?.let { Text(it) }
                         if (settings) SettingsDialog(false) { settings = false }
-                        if (lanMenuOpen) AlertDialog(shape = RoundedCornerShape(32.dp), containerColor = Color.White, onDismissRequest = { lanMenuOpen = false },
-                            title = { Text("Sala LAN") }, text = { Text(flow.selected?.name.orEmpty()) },
-                            confirmButton = { Pill("Crear sala P1") { lanMenuOpen = false; startLan(true, null) } },
-                            dismissButton = { Pill("Unirse P2") { lanMenuOpen = false; browseLan() } })
+                        if (lanMenuOpen) AlertDialog(shape = theme.shape, containerColor = theme.surface,
+                            onDismissRequest = { lanMenuOpen = false },
+                            title = { Text("Salas multijugador LAN") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
+                                    Text(flow.selected?.name.orEmpty())
+                                    PanelAction(theme, "Crear sala · Host P1") { lanMenuOpen = false; startLan(true, null) }
+                                    PanelAction(theme, "Unirse · P2") { lanMenuOpen = false; browseLan() }
+                                }
+                            },
+                            confirmButton = { TextButton(onClick = { lanMenuOpen = false }) { Text("Cerrar") } })
                         if (showCores) CoreManager()
                         confirmCore?.let { core ->
                             AlertDialog(
@@ -364,13 +397,16 @@ class MainActivity : ComponentActivity() {
                                 GlassAction(onClick = ::reconnectLan) { Text("Reconectar") }
                         }
                         if (pending != null) {
-                            Pill("Salir de LAN", ::stopLan)
+                            PanelAction(theme, "Desconectar", ::stopLan)
                         }
                         lanStatus?.let { Text(it) }
-                        lanError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        lanError?.let {
+                            Text(it, color = MaterialTheme.colorScheme.error)
+                            if (!showRooms && pending == null) PanelAction(theme, "Reintentar", ::lanMenu)
+                        }
                         if (showRooms) {
                             AlertDialog(
-            shape = RoundedCornerShape(32.dp), containerColor = Color.White,
+                                shape = theme.shape, containerColor = theme.surface,
                                 onDismissRequest = ::stopBrowsing,
                                 title = { Text("Salas en LAN") },
                                 text = {
@@ -381,18 +417,27 @@ class MainActivity : ComponentActivity() {
                                             singleLine = true,
                                             label = { Text("IP del host") },
                                         )
-                                        if (rooms.isEmpty()) Text("Buscando salas en la red local…")
+                                        if (rooms.isEmpty() && lanError == null) Text("Buscando salas en la red local…")
                                         LazyColumn(Modifier.heightIn(max = 160.dp)) {
                                             items(rooms) { room ->
-                                                GlassAction(
+                                                OutlinedButton(modifier = Modifier.fillMaxWidth(), shape = theme.shape,
                                                     enabled = room.console == menuGame?.core?.console,
                                                     onClick = { startLan(false, room.address) },
                                                 ) {
-                                                    Text("${room.console?.label ?: "Versión anterior"} · ${room.name} · ${room.game}")
+                                                    Column {
+                                                        Text("${room.console?.label ?: "Versión anterior"} · ${room.name} · ${room.game}")
+                                                        val latency = when {
+                                                            room.measuring -> "Midiendo RTT…"
+                                                            room.rttMs != null -> "RTT %.1f ms".format(room.rttMs)
+                                                            else -> "RTT no disponible"
+                                                        }
+                                                        Text("Host · ${room.address} · $latency", style = theme.label)
+                                                    }
                                                 }
                                             }
                                         }
                                         lanError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                        TextButton(onClick = { stopBrowsing(); browseLan() }) { Text("Reintentar búsqueda") }
                                     }
                                 },
                                 confirmButton = {
@@ -428,7 +473,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
-                    HomeDock(ready, ::lanMenu, pick, { if (flow.menuGame == null) pick() else browseLan() }, { settings = true })
+                    HomeDock(theme, ready, ::lanMenu, pick, { if (flow.menuGame == null) pick() else browseLan() }, { settings = true })
                     }
                 }
             }
@@ -495,6 +540,7 @@ class MainActivity : ComponentActivity() {
     private var metrics by mutableStateOf(false)
     private val keys = mutableMapOf<Int, NesButton>()
     private fun lanMenu() {
+        AppLog.record("UI", "Menú LAN")
         if (flow.menuGame == null) selectRom.launch(arrayOf("*/*")) else lanMenuOpen = true
     }
 
@@ -506,6 +552,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun menu(open: Boolean) {
+        AppLog.record("UI", if (open) "Abre menú rápido" else "Cierra menú rápido")
         clearInputs()
         quick = open
         if (flow.mode == GameMode.LOCAL) session?.setPaused(open || !resumed)
@@ -546,12 +593,16 @@ class MainActivity : ComponentActivity() {
         BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
             val landscape = maxWidth > maxHeight
             val controlsHeight = minOf(220.dp, maxHeight * (if (landscape) .74f else .45f))
-            NesVideo(output.frame, profile, Modifier.fillMaxSize().padding(bottom = if (landscape) 0.dp else controlsHeight))
+            NesVideo(output, profile, Modifier.fillMaxSize().padding(bottom = if (landscape) 0.dp else controlsHeight))
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 if (!quick) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(controlsHeight)
                     .graphicsLayer { alpha = profile.value("opacity", 78) / 100f }) {
                     Controller(profile.console, profile.value("size", 100) / 100f) { button, down ->
-                        if (down) pressed.add(button) else pressed.remove(button)
+                        if (down) {
+                            if (pressed.add(button) && profile.value("haptics") == 1) {
+                                window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                            }
+                        } else pressed.remove(button)
                         inputs()
                     }
                 }
@@ -559,12 +610,54 @@ class MainActivity : ComponentActivity() {
                     .semantics { contentDescription = "Menú de juego" }.size(48.dp).padding(2.dp).background(Ink.copy(alpha=.65f), CircleShape).border(1.dp, Cyan, CircleShape)) {
                     Text("Ⅱ", color = Color.White)
                 }
-                if (metrics && flow.mode == GameMode.LAN) Text(output.metrics, Modifier.padding(end=72.dp)
-                    .background(Color.White.copy(alpha=.88f), CircleShape).padding(horizontal=8.dp),
-                    style=MaterialTheme.typography.labelSmall)
+                if (flow.mode == GameMode.LAN) {
+                    val label = if (profile.console == Console.GBA) lanStatus else "Métricas LAN"
+                    if (label != null) LanHud(output, label, metrics, Modifier.align(Alignment.TopCenter).padding(horizontal = 50.dp))
+                }
             }
         }
-        if (quick) SettingsDialog(true) { menu(false) }
+        if (quick) {
+            var options by remember { mutableStateOf(false) }
+            if (options) SettingsDialog(true) { options = false }
+            else {
+                val theme = consoleTheme(profile.console.takeIf { dynamicTheme })
+                AlertDialog(onDismissRequest = { menu(false) }, shape = theme.shape,
+                    containerColor = theme.surface.copy(alpha = .94f),
+                    title = { Text("Menú rápido · ${profile.console.label}") },
+                    text = {
+                        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
+                            if (flow.mode == GameMode.LAN) {
+                                Text(if (player == 1) "Conectado · Host · P1" else "Conectado · P2")
+                                Text(output.metrics, style = theme.label)
+                            }
+                            PanelAction(theme, "Continuar") { menu(false) }
+                            if (flow.mode == GameMode.LOCAL) {
+                                PanelAction(theme, "Guardar estado") { session?.requestState(false) }
+                                PanelAction(theme, "Cargar estado") { session?.requestState(true) }
+                                storageMessage?.let { Text(it) }
+                                PanelAction(theme, "Reiniciar") { flow.selected?.let { stopGame(); startLocal(it) } }
+                            }
+                            PanelAction(theme, "Ajustes") { options = true }
+                            PanelAction(theme, "Cambiar ROM") { stopLan(); stopGame(); selectRom.launch(arrayOf("*/*")) }
+                            PanelAction(theme, if (flow.mode == GameMode.LAN) "Desconectar y salir" else "Salir") { stopLan(); stopGame() }
+                        }
+                    }, confirmButton = {})
+            }
+        }
+    }
+
+    @Composable
+    private fun SettingsHeading(title: String, theme: ConsoleThemeSpec) {
+        HorizontalDivider(color = theme.accent.copy(alpha = .4f))
+        Text(title, color = theme.accent, style = MaterialTheme.typography.titleMedium)
+    }
+
+    @Composable
+    private fun PanelAction(theme: ConsoleThemeSpec, label: String, click: () -> Unit) {
+        Surface(onClick = click, modifier = Modifier.fillMaxWidth(), shape = theme.shape,
+            color = theme.middle.copy(alpha = .55f), contentColor = Ink) {
+            Text(label, Modifier.padding(14.dp), style = theme.label)
+        }
     }
 
     @Composable
@@ -573,7 +666,8 @@ class MainActivity : ComponentActivity() {
             properties = androidx.compose.ui.window.DialogProperties(decorFitsSystemWindows = false)) {
             val focus = remember { FocusRequester() }
             LaunchedEffect(Unit) { focus.requestFocus() }
-            Surface(shape=RoundedCornerShape(32.dp), color=Color.White,
+            val theme = consoleTheme((if (inGame) currentProfile.console else filter).takeIf { dynamicTheme })
+            Surface(shape = theme.shape, color = theme.surface,
                 modifier=Modifier.onPreviewKeyEvent { event ->
                     if (event.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_ESCAPE) false else {
                         if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && event.nativeKeyEvent.repeatCount == 0) dismiss()
@@ -584,26 +678,15 @@ class MainActivity : ComponentActivity() {
                     verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     val profile = currentProfile
                     Text("Ajustes · ${profile.console.label}", style=MaterialTheme.typography.titleLarge)
-                    Row(verticalAlignment=Alignment.CenterVertically) {
-                        Text("Ver métricas", Modifier.weight(1f))
-                        Switch(metrics, { metrics = it })
-                    }
                     if (!inGame) Row { Console.entries.forEach { c -> GlassAction({ setLibraryFilter(c) }) { Text(c.label) } } }
-                    Text("Opacidad de controles · ${profile.value("opacity", 78)} %")
-                    Slider(profile.value("opacity", 78).toFloat(), { profile.set("opacity", it.roundToInt()) }, valueRange=20f..100f)
-                    Text("Tamaño de controles · ${profile.value("size", 100)} %")
-                    Slider(profile.value("size", 100).toFloat(), { profile.set("size", it.roundToInt()) }, valueRange=65f..125f)
-                    ProfileChoice(profile, "aspect", "Proporción", listOf("Nativa", "4:3", "3:2"))
-                    ProfileChoice(profile, "orientation", "Orientación", listOf("Automática", "Horizontal", "Vertical"))
-                    ProfileChoice(profile, "filter", "Filtro", listOf("Píxel", "Suave"))
-                    ProfileChoice(profile, "swap", "Teclas J/K", listOf("B/A", "A/B"))
-                    ProfileChoice(profile, "mute", "Audio", listOf("PCM estéreo", "Silencio"))
-                    val rates = listOf(0, 48000, 44100)
-                    val rate = profile.value("sampleRate")
-                    Pill("Frecuencia al iniciar · " + (if (rate == 0) "Del core" else "$rate Hz")) {
-                        profile.set("sampleRate", rates[(rates.indexOf(rate) + 1) % rates.size])
+                    SettingsHeading("Apariencia", theme)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Tema dinámico por consola", Modifier.weight(1f))
+                        Switch(dynamicTheme, {
+                            dynamicTheme = it
+                            lanPrefs.edit().putBoolean("dynamicTheme", it).apply()
+                        })
                     }
-                    Text("emulators/${profile.console.name.lowercase()}/ · bios/")
                     if (!inGame) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Descargar portadas", Modifier.weight(1f))
@@ -614,20 +697,43 @@ class MainActivity : ComponentActivity() {
                             })
                         }
                         Pill("Limpiar caché de portadas", ::clearCovers)
+                    }
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("Ver métricas", Modifier.weight(1f))
+                        Switch(metrics, { metrics = it })
+                    }
+                    SettingsHeading("Controles", theme)
+                    Text("Opacidad de controles · ${profile.value("opacity", 78)} %")
+                    Slider(profile.value("opacity", 78).toFloat(), { profile.set("opacity", it.roundToInt()) }, valueRange=20f..100f)
+                    Text("Tamaño de controles · ${profile.value("size", 100)} %")
+                    Slider(profile.value("size", 100).toFloat(), { profile.set("size", it.roundToInt()) }, valueRange=65f..125f)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Vibración háptica", Modifier.weight(1f))
+                        Switch(profile.value("haptics") == 1, { profile.set("haptics", if (it) 1 else 0) })
+                    }
+                    ProfileChoice(profile, "swap", "Teclas J/K", listOf("B/A", "A/B"))
+                    SettingsHeading("Audio y Video", theme)
+                    ProfileChoice(profile, "aspect", "Proporción", listOf("Nativa", "4:3", "3:2"))
+                    ProfileChoice(profile, "orientation", "Orientación", listOf("Automática", "Horizontal", "Vertical"))
+                    ProfileChoice(profile, "filter", "Filtro", listOf("Píxel", "Suave"))
+                    ProfileChoice(profile, "mute", "Audio", listOf("PCM estéreo", "Silencio"))
+                    val rates = listOf(0, 48000, 44100)
+                    val rate = profile.value("sampleRate")
+                    Pill("Frecuencia al iniciar · " + (if (rate == 0) "Del core" else "$rate Hz")) {
+                        profile.set("sampleRate", rates[(rates.indexOf(rate) + 1) % rates.size])
+                    }
+                    SettingsHeading("Cores y Guardados", theme)
+                    if (!inGame && profile.console == Console.GBA) {
+                        ProfileChoice(profile, "saveFormat", "Formato de guardado GBA", listOf(".sav", ".srm"))
+                    }
+                    Text("emulators/${profile.console.name.lowercase()}/ · bios/")
+                    if (!inGame) {
+                        PanelAction(theme, "Gestionar cores") { dismiss(); showCores = true }
                         Pill("Carpeta base de emuladores") { chooseTree.launch(tree) }
                         tree?.let { Text(Uri.decode(it.lastPathSegment.orEmpty())) }
-                    } else if (flow.mode == GameMode.LOCAL) {
-                        Pill("Guardar partida") { session?.requestState(false) }
-                        Pill("Cargar estado") { session?.requestState(true) }
                     }
                     storageMessage?.let { Text(it) }
-                    Pill(if (inGame) "Continuar" else "Volver", dismiss)
-                    if (inGame) {
-                        GlassAction(onClick={ stopLan(); stopGame(); selectRom.launch(arrayOf("*/*")) }) { Text("Cambiar ROM") }
-                        GlassAction(onClick={ stopLan(); stopGame() }) {
-                            Text(if (flow.mode == GameMode.LAN) "Salir de la sala" else "Volver al menú")
-                        }
-                    }
+                    PanelAction(theme, "Volver", dismiss)
                 }
             }
         }
@@ -635,6 +741,7 @@ class MainActivity : ComponentActivity() {
 
     private fun manageCore(core: CoreSpec, remove: Boolean) {
         if (managingCore) return
+        AppLog.record("CORE", "${if (remove) "Eliminar" else "Instalar"} ${core.title}")
         stopLan()
         stopGame()
         managingCore = true
@@ -654,6 +761,7 @@ class MainActivity : ComponentActivity() {
                 }.onFailure {
                     val cause = if (it is java.util.concurrent.ExecutionException) it.cause ?: it else it
                     coreError = cause.message ?: "No se pudo preparar el core."
+                    AppLog.record("ERR", "Gestor de cores", it)
                     Log.e("MulTiEmu", "Error en gestor de cores", it)
                 }
             }
@@ -662,12 +770,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        AppLog.record("APP", "Actividad en primer plano")
         resumed = true
         refreshLibrary()
         session?.setPaused(quick && flow.mode == GameMode.LOCAL)
     }
 
     override fun onPause() {
+        AppLog.record("APP", "Pausa de actividad")
         resumed = false
         clearInputs()
         session?.setPaused(true)
@@ -675,11 +785,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        AppLog.record("APP", "Actividad detenida")
         if (showRooms || pending != null) stopLan()
         super.onStop()
     }
 
     override fun onDestroy() {
+        AppLog.record("APP", "Cierre de actividad")
         discardSelection()
         stopLan()
         stopGame()
@@ -688,13 +800,18 @@ class MainActivity : ComponentActivity() {
 
     private fun browseLan() {
         val selected = flow.menuGame ?: return
-        if (!ensureCore(selected)) return
+        if (!ensureCore(selected, forLan = true)) return
         lanError = null
         rooms = emptyList()
         showRooms = true
         try {
-            lan.browse(selected.core.console, { rooms = it }, { lanError = it })
+            AppLog.record("LAN", "Buscar salas ${selected.core.console.label}")
+            lan.browse(selected.core.console, { rooms = it }, {
+                AppLog.record("ERR", "Búsqueda LAN: $it")
+                lanError = it
+            })
         } catch (failure: RuntimeException) {
+            AppLog.record("ERR", "Búsqueda LAN", failure)
             lanError = networkMessage(failure)
         }
     }
@@ -721,7 +838,8 @@ class MainActivity : ComponentActivity() {
         val isHost = lanPrefs.getBoolean("host", false)
         val remote = lanPrefs.getString("address", null)
         if (!isHost && remote == null) return
-        if (!ensureCore(previous)) return
+        if (!ensureCore(previous, forLan = true)) return
+        AppLog.record("LAN", "Reconectar ${previous.core.console.label} · ${previous.name}")
         stopLan()
         stopGame()
         flow = flow.select(previous)
@@ -730,66 +848,62 @@ class MainActivity : ComponentActivity() {
 
     private fun startLan(isHost: Boolean, remote: String?, reconnect: Boolean = false) {
         val selected = flow.menuGame ?: return
-        if (!ensureCore(selected)) return
+        if (!ensureCore(selected, forLan = true)) return
         stopBrowsing()
         lanError = null
-        val socket = LanSocket()
+        val socket = LanSocket(applicationContext)
         val listener = if (isHost) LanHost() else null
         pending = socket
         host = listener
         flow = flow.start(GameMode.CONNECTING)
         lanStatus = if (isHost) "Creando sala…" else "Conectando…"
+        AppLog.record("LAN", "${if (isHost) "Crear sala" else "Conectar a $remote:$LAN_PORT"} " +
+            "${selected.core.console.label} · ${selected.name}")
         lanThread.execute {
             try {
                 if (listener != null) {
                     listener.bind()
                     val ips = lanAddresses().ifBlank { "sin IPv4 local" }
+                    AppLog.record("LAN", "Sala lista · IP $ips · puerto ${listener.server.localPort}")
                     runOnUiThread {
                         if (pending === socket) {
                             lanStatus = "${selected.core.console.label} · IP del host: $ips · Esperando jugador 2"
                             try {
-                                lan.advertise(selected.core.console, selected.name) {
+                                lan.advertise(selected.core.console, selected.name, listener.probePort) {
+                                    AppLog.record("ERR", "Anuncio LAN: $it")
                                     if (pending === socket) lanError = it
                                 }
-                            } catch (_: RuntimeException) {
+                            } catch (failure: RuntimeException) {
+                                AppLog.record("ERR", "Anuncio LAN", failure)
                                 lanError = "No se pudo anunciar la sala. Usa la IP."
                             }
                         }
                     }
-                    listener.server.use { socket.accept(it) }
+                    listener.use { socket.accept(it.server) }
                 } else {
                     socket.connect(checkNotNull(remote))
                 }
-                if (selected.core.console == Console.GBA) {
-                    val link = GbaLink(socket, isHost)
-                    link.handshake()
-                    // Probe the serial queues before reporting the missing native SIO bridge.
-                    val localWord = if (isHost) 0x5031 else 0x5032
-                    val peerWord = if (isHost) 0x5032 else 0x5031
-                    link.enqueueLocal(GbaLink.Transfer(0L, localWord))
-                    link.exchange()
-                    check(link.pollRemote() == GbaLink.Transfer(0L, peerWord)) { "Prueba serie GBA incompatible." }
-                    runOnUiThread {
-                        if (pending === socket) {
-                            stopLan()
-                            lanStatus = "Sala GBA conectada. El intercambio y combate requieren un puente SIO en el core."
-                        }
-                    }
-                    return@execute
-                }
+                AppLog.record("LAN", "${if (isHost) "Jugador unido" else "Conectado"} · ${socket.peerEndpoint}")
+                val multiPak = if (selected.core.console == Console.GBA) {
+                    GbaLink(socket, isHost).handshake()
+                } else null
                 runOnUiThread {
                     if (pending === socket) {
                         lan.stop()
-                        startLanGame(socket, isHost, remote, selected, reconnect)
+                        startLanGame(socket, isHost, remote, selected, reconnect, multiPak)
                     } else socket.close()
                 }
             } catch (failure: Exception) {
+                if (failure is LanPeerDisconnected) AppLog.record("LAN", networkMessage(failure))
+                else AppLog.record("ERR", "Conexión LAN", failure)
                 listener?.close()
                 socket.close()
                 runOnUiThread {
                     if (pending === socket) {
                         stopLan()
-                        lanError = networkMessage(failure)
+                        lanError = if (selected.core.console == Console.GBA && failure !is LanPeerDisconnected) {
+                            "Error SIO · ${networkMessage(failure)}"
+                        } else networkMessage(failure)
                     }
                 }
             }
@@ -802,13 +916,21 @@ class MainActivity : ComponentActivity() {
         remote: String?,
         selected: SelectedGame,
         reconnect: Boolean,
+        multiPak: GbaMultiPak?,
     ) {
-        flow = flow.connected()
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         player = if (isHost) 1 else 2
-        lanStatus = null
-        val output = GameOutput(profiles.getValue(selected.core.console), "${selected.core.console.label} P$player") {}
-        game = output
+        val output = GameOutput(profiles.getValue(selected.core.console), "${selected.core.console.label} P$player",
+            keepCoreRunning = multiPak != null) {}
+        val sioRtt = multiPak?.let { "%.1f".format(it.rttNanos / 1e6) }
+        fun showGame() {
+            AppLog.record("LAN", "Inicio P$player · ${socket.peerEndpoint} · ${selected.name}")
+            flow = flow.connected()
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            lanStatus = sioRtt?.let { "SIO activo · RTT $it ms" }
+            game = output
+        }
+        if (multiPak == null) showGame()
+        else lanStatus = "Conectando SIO… · RTT $sioRtt ms"
         @Suppress("DEPRECATION")
         val version = packageManager.getPackageInfo(packageName, 0).versionCode
         session = FceummSession(applicationContext, output, false, {
@@ -821,11 +943,23 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread { reconnectAvailable = true }
             }
             selected.file
-        }, NesLockstep(socket, isHost), version, selected.core) { failure ->
+        }, lockstep = if (multiPak == null) NesLockstep(socket, isHost) else null,
+            appVersion = version, coreSpec = selected.core,
+            dataFiles = multiPak?.let { ConsoleFiles(applicationContext, tree, Console.GBA) },
+            gbaUsesSrm = profiles.getValue(Console.GBA).value("saveFormat") == 1,
+            romTitle = selected.name, multiPak = multiPak,
+            lanLogTree = tree, lanLogPeer = "role=P$player peer=${socket.peerEndpoint}",
+            onSioActive = { runOnUiThread { if (pending === socket) showGame() } },
+        ) { failure ->
             runOnUiThread {
                 if (pending === socket) {
                     stopLan()
-                    lanError = networkMessage(failure)
+                    when {
+                        failure is LanPeerDisconnected -> lanError = networkMessage(failure)
+                        failure is GbaSioUnavailable -> lanStatus = "${failure.message} · RTT $sioRtt ms"
+                        multiPak != null -> lanError = "Error SIO · ${networkMessage(failure)}"
+                        else -> lanError = networkMessage(failure)
+                    }
                 }
             }
         }
@@ -834,6 +968,7 @@ class MainActivity : ComponentActivity() {
     private fun stopLan() {
         val socket = pending
         val listener = host
+        if (socket != null || showRooms) AppLog.record("LAN", "Salir de sala o búsqueda · ${socket?.peerEndpoint ?: "NSD"}")
         pending = null
         host = null
         stopBrowsing()
@@ -846,6 +981,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopGame() {
+        if (session != null) AppLog.record("APP", "Cerrar partida ${flow.selected?.name.orEmpty()}")
         quick = false
         clearInputs()
         session?.stop()
@@ -855,10 +991,11 @@ class MainActivity : ComponentActivity() {
         flow = flow.exit()
     }
 
-    private fun ensureCore(selected: SelectedGame): Boolean {
+    private fun ensureCore(selected: SelectedGame, forLan: Boolean = false): Boolean {
         val core = selected.core
         importError = when {
             coreStore.abi !in core.architectures -> "${core.title} no está disponible para ${coreStore.abi}."
+            forLan && core.console == Console.GBA -> null
             !core.bundled && cores[core] == null -> "Instala ${core.title} desde Cores."
             else -> null
         }
@@ -870,12 +1007,14 @@ class MainActivity : ComponentActivity() {
     private fun startLocal(selected: SelectedGame) {
         if (!ensureCore(selected)) return
         lanError = null
+        AppLog.record("ROM", "Inicio local · ${selected.core.console.label} · ${selected.name}")
         flow = flow.start(GameMode.LOCAL)
         val output = GameOutput(profiles.getValue(selected.core.console)) {}
         game = output
         session = FceummSession(applicationContext, output, !resumed, { selected.file },
             coreSpec = selected.core, romTitle = selected.name,
             dataFiles = ConsoleFiles(applicationContext, tree, selected.core.console),
+            gbaUsesSrm = profiles.getValue(Console.GBA).value("saveFormat") == 1,
             onStorageMessage = { message -> runOnUiThread { storageMessage = message } }) { failure ->
             Log.e("MulTiEmu", "Error al ejecutar ${selected.core.title}", failure)
             runOnUiThread {
@@ -893,6 +1032,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun networkMessage(failure: Throwable): String = when (failure) {
+        is LanPeerDisconnected -> failure.message.orEmpty()
         is SecurityException -> "Android bloqueó el acceso a la red local. Revisa los permisos de la app en Ajustes."
         is IOException -> if (failure.message.orEmpty().contains("permission", ignoreCase = true) ||
             failure.message.orEmpty().contains("EPERM", ignoreCase = true)
@@ -911,6 +1051,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun importRom(uri: Uri) {
+        AppLog.record("ROM", "Importación desde selector Android")
         importing = true
         importError = null
         val app = applicationContext
@@ -933,6 +1074,7 @@ class MainActivity : ComponentActivity() {
                     val single = batch.options.singleOrNull()
                     if (single == null) selection = batch else openRom(batch, single)
                 }.onFailure { failure ->
+                    AppLog.record("ERR", "Importación ROM o lectura SAF", failure)
                     Log.e("MulTiEmu", "Error al importar ROM", failure)
                     importError = (failure as? RomImportException)?.message ?: "No se pudo importar el archivo."
                 }
@@ -960,6 +1102,7 @@ class MainActivity : ComponentActivity() {
                     refreshLibrary()
                 }.onFailure {
                     importError = "No se pudo guardar la ROM seleccionada."
+                    AppLog.record("ERR", "Guardar ROM importada", it)
                     Log.e("MulTiEmu", "Error al guardar ROM", it)
                 }
             }
@@ -979,9 +1122,40 @@ internal fun File.copyAtomicallyTo(destination: File) {
     }
 }
 
-private class GameOutput(private val profile: CoreProfile, private val lanLabel: String? = null, private val cleanup: () -> Unit) : NesOutput {
-    var frame by mutableStateOf<ImageBitmap?>(null)
+private data class GameVideoFrame(val image: ImageBitmap, val number: Long)
+
+private class GameOutput(
+    private val profile: CoreProfile,
+    private val lanLabel: String? = null,
+    private val keepCoreRunning: Boolean = false,
+    private val cleanup: () -> Unit,
+) : NesOutput {
+    var frame by mutableStateOf<GameVideoFrame?>(null)
         private set
+    var performance by mutableStateOf<LanPerformance?>(null)
+        private set
+    private var produced = 0L
+    private var lastDrawn = 0L
+    @Volatile private var rendered = 0L
+    @Volatile private var renderDrops = 0L
+
+    fun onDrawn(number: Long) {
+        if (lanLabel != null && number > lastDrawn) {
+            renderDrops += number - lastDrawn - 1
+            rendered++
+            lastDrawn = number
+        }
+    }
+
+    override fun lanOutputStats() = LanOutputStats(
+        rendered, renderDrops, playback?.bufferMs ?: 0, audio?.underrunCount ?: 0,
+        (playback?.droppedSamples ?: 0L) / 2, playback?.sourceUnderruns ?: 0,
+        sourceRate, outputRate, sourceFrames,
+    )
+
+    override fun onLanPerformance(performance: LanPerformance) {
+        this.performance = performance
+    }
     var error by mutableStateOf<String?>(null)
     private val counters = com.multiemulan.app.lan.core.LanMetrics(lanLabel)
     val metrics get() = counters.metrics
@@ -995,20 +1169,31 @@ private class GameOutput(private val profile: CoreProfile, private val lanLabel:
         counters.onLanFrame(waitNanos, delayFrames, audio, playback)
 
     override fun onVideo(width: Int, height: Int, argb: IntArray) {
-        frame = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
+        frame = GameVideoFrame(Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888).asImageBitmap(), ++produced)
     }
 
     private var sourceRate = 0
     private var outputRate = 0
     private var remainder = 0L
+    private var sourceFrames = 0L
+    private var converted = ShortArray(0)
+    private var previousLeft = 0
+    private var previousRight = 0
+    private var havePreviousPcm = false
 
     override fun onAudioStart(sampleRate: Int) {
         val channels = AudioFormat.CHANNEL_OUT_STEREO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val (rate, bufferBytes) = profile.audio(sampleRate)
-        outputRate = rate
         sourceRate = sampleRate.takeIf { it in 4000..384000 } ?: rate
+        // mGBA delivers audio per emulated frame (~59.73 Hz).
+        val gbaFrame = if (profile.console == Console.GBA) kotlin.math.ceil(rate / 59.73).toInt() else 0
+        val trackBytes = if (gbaFrame > 0 && !keepCoreRunning) {
+            val minimum = AudioTrack.getMinBufferSize(rate, channels, encoding)
+            if (minimum > 0) ((maxOf(minimum, gbaFrame * 8) + 3) / 4) * 4 else bufferBytes
+        } else bufferBytes
         val track = AudioTrack.Builder()
+            .apply { if (gbaFrame > 0 && !keepCoreRunning) setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY) }
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_GAME)
@@ -1019,29 +1204,50 @@ private class GameOutput(private val profile: CoreProfile, private val lanLabel:
                 AudioFormat.Builder().setSampleRate(rate)
                     .setChannelMask(channels).setEncoding(encoding).build()
             )
-            .setBufferSizeInBytes(bufferBytes)
+            .setBufferSizeInBytes(trackBytes)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         audio = track
-        playback = QueuedAudio(track, rate).also { it.start() }
+        check(track.state == AudioTrack.STATE_INITIALIZED) { "AudioTrack no se pudo inicializar." }
+        outputRate = track.sampleRate
+        AppLog.record("CORE", "Audio ${profile.console} fuente=$sourceRate Hz salida=$outputRate Hz " +
+            "trackFrames=${track.bufferSizeInFrames} lan=${lanLabel != null}")
+        playback = QueuedAudio(track, outputRate, gbaFrame, keepCoreRunning).also { it.start() }
     }
 
     override fun onAudio(samples: ShortArray, frames: Int) {
+        sourceFrames += frames
         val queue = playback ?: return
         if (profile.value("mute") == 1) return
         if (sourceRate == outputRate) {
             queue.enqueue(samples, frames * 2)
             return
         }
-        val converted = ShortArray(((remainder + frames.toLong() * outputRate) / sourceRate).toInt() * 2)
+        val required = ((remainder + frames.toLong() * outputRate) / sourceRate).toInt() * 2
+        if (converted.size < required) converted = ShortArray(required)
         var index = 0
         for (frame in 0 until frames) {
+            val left = samples[frame * 2]
+            val right = samples[frame * 2 + 1]
+            if (!havePreviousPcm) {
+                previousLeft = left.toInt()
+                previousRight = right.toInt()
+                havePreviousPcm = true
+            }
             remainder += outputRate
             while (remainder >= sourceRate) {
-                converted[index++] = samples[frame * 2]
-                converted[index++] = samples[frame * 2 + 1]
                 remainder -= sourceRate
+                if (keepCoreRunning) {
+                    val gain = outputRate - remainder
+                    converted[index++] = (previousLeft + (left - previousLeft) * gain / outputRate).toShort()
+                    converted[index++] = (previousRight + (right - previousRight) * gain / outputRate).toShort()
+                } else {
+                    converted[index++] = left
+                    converted[index++] = right
+                }
             }
+            previousLeft = left.toInt()
+            previousRight = right.toInt()
         }
         queue.enqueue(converted, index)
     }
@@ -1067,9 +1273,36 @@ private fun ProfileChoice(profile: CoreProfile, key: String, label: String, opti
 }
 
 @Composable
-private fun NesVideo(frame: ImageBitmap?, profile: CoreProfile, modifier: Modifier) {
+private fun LanHud(output: GameOutput, label: String, showMetrics: Boolean, modifier: Modifier) {
+    var expanded by remember(output, showMetrics) { mutableStateOf(showMetrics) }
+    Column(modifier.background(Ink.copy(alpha = .8f), RoundedCornerShape(8.dp))
+        .clickable { expanded = !expanded }.padding(horizontal = 8.dp, vertical = 4.dp)) {
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
+        if (expanded) output.performance?.let { p ->
+            fun value(number: Double) = String.format(java.util.Locale.ROOT, "%.1f", number)
+            val heap = Runtime.getRuntime().run { (totalMemory() - freeMemory()) / (1024 * 1024) }
+            val native = android.os.Debug.getNativeHeapAllocatedSize() / (1024 * 1024)
+            val audio = p.output
+            val rtt = if (p.rttMs >= 0) value(p.rttMs) else "—"
+            Text(
+                "coreFPS ${value(p.coreFps)} · realFPS ${value(p.realFps)} · drops ${audio.renderDrops}\n" +
+                    "workMs ${value(p.workMs)} · frameMs ${value(p.frameMs)} · RAM $heap/$native MiB\n" +
+                    "audio bufMs ${audio.audioBufferMs} · underruns ${audio.audioUnderruns}" +
+                    " · cola vacía ${audio.audioStarvations} · drops ${audio.audioDrops}\n" +
+                    "RTT $rtt ms · SIO/s ${value(p.sioPerSecond)} · pend ${if (p.pending) 1 else 0} · ${p.mode}\n" +
+                    p.errors,
+                color = Color.White, style = MaterialTheme.typography.labelSmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NesVideo(output: GameOutput, profile: CoreProfile, modifier: Modifier) {
     Canvas(modifier.background(Color(0xFF0D1117))) {
-        if (frame != null) {
+        val video = output.frame
+        if (video != null && size.width > 0f && size.height > 0f) {
+            val frame = video.image
             val ratio = when (profile.value("aspect")) {
                 1 -> 4f / 3
                 2 -> 1.5f
@@ -1086,6 +1319,7 @@ private fun NesVideo(frame: ImageBitmap?, profile: CoreProfile, modifier: Modifi
                 ),
                 filterQuality = if (profile.value("filter") == 1) FilterQuality.Low else FilterQuality.None,
             )
+            output.onDrawn(video.number)
         }
     }
 }

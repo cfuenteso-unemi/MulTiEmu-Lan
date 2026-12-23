@@ -4,63 +4,84 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract as Docs
-import android.provider.DocumentsContract.Document as Doc
 import android.util.AtomicFile
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 
 /** A session keeps the same tree until it closes. All document operations run off the UI thread. */
 class ConsoleFiles(private val context: Context, val tree: Uri?, private val console: Console) {
     private val resolver = context.contentResolver
     private val key = console.name.lowercase()
-    private val folders = mutableMapOf<String, Uri>()
-
-    private fun entries(parent: Uri, filesOnly: Boolean = false): Map<String, Uri> {
-        val children = Docs.buildChildDocumentsUriUsingTree(parent, Docs.getDocumentId(parent))
-        return resolver.query(children, arrayOf(Doc.COLUMN_DISPLAY_NAME, Doc.COLUMN_DOCUMENT_ID, Doc.COLUMN_MIME_TYPE), null, null, null)
-            ?.use { cursor -> buildMap {
-                while (cursor.moveToNext()) if (!filesOnly || cursor.getString(2) != Doc.MIME_TYPE_DIR) put(cursor.getString(0), Docs.buildDocumentUriUsingTree(parent, cursor.getString(1)))
-            } } ?: throw IOException("No se pudo leer la carpeta seleccionada.")
-    }
-
-    private fun child(parent: Uri, name: String, type: String): Uri =
-        entries(parent)[name] ?: Docs.createDocument(resolver, parent, type, name)
+    private fun childFile(parent: Uri, name: String, type: String): Uri =
+        SafDirectories.files(resolver, parent)[name] ?: Docs.createDocument(resolver, parent, type, name)
             ?: throw IOException("No se pudo crear $name.")
 
-    private fun folder(name: String): Uri = folders.getOrPut(name) {
-        val root = requireNotNull(tree)
-        val base = Docs.buildDocumentUriUsingTree(root, Docs.getTreeDocumentId(root))
-        val emulators = child(base, "emulators", Doc.MIME_TYPE_DIR)
-        child(child(emulators, key, Doc.MIME_TYPE_DIR), name, Doc.MIME_TYPE_DIR)
+    private fun folder(name: String): Uri {
+        val base = SafDirectories.root(requireNotNull(tree))
+        val emulators = SafDirectories.directory(resolver, base, "emulators")
+        val consoleRoot = SafDirectories.directory(resolver, emulators, key)
+        return SafDirectories.directory(resolver, consoleRoot, name)
     }
 
     fun initialize() {
-        for (name in listOf("roms", "saves", "savestates", "backups", "bios", "cache", "covers", "shaders")) folder(name)
+        for (name in listOf("roms", "saves", "savestates", "backups", "bios", "cache", "covers", "shaders", "logs")) folder(name)
     }
 
     private fun local(dir: String): File = if (dir == "covers") File(context.cacheDir, "covers/$key")
         else File(context.filesDir, "emulators/$key/$dir")
 
     fun names(dir: String): Set<String> = if (tree == null) local(dir).list().orEmpty().toSet()
-        else entries(folder(dir), filesOnly = true).keys
+        else SafDirectories.files(resolver, folder(dir)).keys
 
     private fun checked(name: String): String {
         require(name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\\' !in name)
         return name
     }
 
-    fun read(dir: String, name: String, limit: Int = 32 * 1024 * 1024): ByteArray? {
+    fun read(dir: String, name: String, limit: Int = MAX_READ_BYTES): ByteArray? {
         checked(name)
         val stream = if (tree == null) {
             val file = File(local(dir), name)
             if (!file.exists()) return null
             AtomicFile(file).openRead()
         } else {
-            val uri = entries(folder(dir))[name] ?: return null
+            val uri = SafDirectories.files(resolver, folder(dir))[name] ?: return null
             resolver.openInputStream(uri) ?: throw IOException("No se pudo abrir $name.")
         }
-        return stream.use { input ->
+        return readBytes(stream, limit, name)
+    }
+
+    /** Recover a displaced save only after the session has checked both names in the canonical folder. */
+    internal fun readDisplacedSave(primary: String, alternate: String, capacity: Long): Pair<String, ByteArray>? {
+        if (capacity <= 0) return null
+        val base = tree?.let(SafDirectories::root) ?: return null
+        val limit = minOf(capacity, MAX_READ_BYTES.toLong()).toInt()
+        val duplicates = SafDirectories.directories(resolver, base).entries.mapNotNull { (name, uri) ->
+            val number = duplicateEmulators.matchEntire(name)?.groupValues?.get(1)?.toIntOrNull()
+            number?.let { Triple(it, name, uri) }
+        }.sortedBy { it.first }
+
+        for ((_, name, duplicate) in duplicates) {
+            val consoleRoot = SafDirectories.directories(resolver, duplicate)[key] ?: continue
+            val saves = SafDirectories.directories(resolver, consoleRoot)["saves"] ?: continue
+            val files = SafDirectories.files(resolver, saves)
+            for (candidate in listOf(primary, alternate)) {
+                val file = files[candidate]?.let { candidate }
+                    ?: files.keys.firstOrNull { it.equals(candidate, ignoreCase = true) }
+                    ?: continue
+                val stream = resolver.openInputStream(files.getValue(file))
+                    ?: throw IOException("No se pudo abrir $file.")
+                return "$name/$key/saves/$file" to readBytes(stream, limit, file)
+            }
+        }
+        return null
+    }
+
+    private fun readBytes(stream: InputStream, limit: Int, name: String): ByteArray =
+        stream.use { input ->
             val out = ByteArrayOutputStream()
             val buffer = ByteArray(8192)
             while (true) {
@@ -71,7 +92,6 @@ class ConsoleFiles(private val context: Context, val tree: Uri?, private val con
             }
             out.toByteArray()
         }
-    }
 
     fun write(dir: String, name: String, data: ByteArray) {
         checked(name)
@@ -86,7 +106,7 @@ class ConsoleFiles(private val context: Context, val tree: Uri?, private val con
                 throw error
             }
         } else {
-            val uri = child(folder(dir), name, if (dir == "covers") "image/png" else "application/octet-stream")
+            val uri = childFile(folder(dir), name, if (dir == "covers") "image/png" else "application/octet-stream")
             resolver.openOutputStream(uri, "wt")?.use { it.write(data) } ?: throw IOException("No se pudo guardar $name.")
         }
     }
@@ -94,7 +114,19 @@ class ConsoleFiles(private val context: Context, val tree: Uri?, private val con
     fun remove(dir: String, name: String) {
         checked(name)
         if (tree == null) check(File(local(dir), name).delete())
-        else entries(folder(dir))[name]?.let { check(Docs.deleteDocument(resolver, it)) }
+        else SafDirectories.files(resolver, folder(dir))[name]?.let { check(Docs.deleteDocument(resolver, it)) }
+    }
+
+    internal fun openLanLog(name: String): OutputStream {
+        checked(name)
+        if (tree == null) return File(local("logs").apply { mkdirs() }, name).outputStream()
+        val uri = childFile(folder("logs"), name, "text/plain")
+        return resolver.openOutputStream(uri, "wt") ?: throw IOException("No se pudo abrir $name.")
+    }
+
+    internal fun rotateLanLogs() {
+        names("logs").filter { it.startsWith("lan_") && it.endsWith(".log") }
+            .sortedDescending().drop(5).forEach { remove("logs", it) }
     }
 
     fun replaceSave(name: String, data: ByteArray) {
@@ -119,6 +151,8 @@ class ConsoleFiles(private val context: Context, val tree: Uri?, private val con
     }
 
     companion object {
+        private const val MAX_READ_BYTES = 32 * 1024 * 1024
+        private val duplicateEmulators = Regex("emulators \\(([1-9][0-9]*)\\)")
         const val FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }
