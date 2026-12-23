@@ -91,8 +91,12 @@ internal class QueuedAudio(
                 while (running) {
                     val size = synchronized(lock) {
                         if (!keepCoreRunning) while (running && count == 0) lock.wait()
+                        // An empty queue is normal while AudioTrack still holds audio. Adding
+                        // silence then is audible, so wait until the track is nearly dry.
+                        else while (running && count == 0 &&
+                            submittedFrames - track.playbackHeadPosition > rate / 50) lock.wait(4)
                         if (!running) return@thread
-                        if (keepCoreRunning && (count == 0 || recovering && count < prime / 2)) {
+                        if (keepCoreRunning && count == 0) {
                             if (!recovering) sourceUnderruns++
                             recovering = true
                             return@synchronized 0

@@ -14,7 +14,7 @@ class GbaLink(private val channel: LanChannel, host: Boolean) {
     private val player = if (host) 1 else 2
 
     fun handshake(): GbaMultiPak {
-        val hello = byteArrayOf(71, 66, 65, 7, player.toByte())
+        val hello = byteArrayOf(71, 66, 65, 8, player.toByte())
         channel.send(hello)
         hello[4] = (3 - player).toByte()
         check(channel.receive(hello.size).contentEquals(hello)) { "Protocolo GBA Link incompatible." }

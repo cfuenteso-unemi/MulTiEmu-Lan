@@ -162,7 +162,8 @@ class FceummSession(
             }
         }
         try {
-            if (bios != null && dataFiles != null) {
+            // Both emulated GBAs must be identical on both phones: no user BIOS in LAN.
+            if (bios != null && dataFiles != null && multiPak == null) {
                 for (name in dataFiles.names("bios")) {
                     dataFiles.read("bios", name, 8 * 1024 * 1024)?.let { File(bios, name).writeBytes(it) }
                 }
@@ -219,7 +220,7 @@ class FceummSession(
                     }
                 }
                 try {
-                    multiPak?.connectSio(libraryAvailable = true)
+                    multiPak?.connectSio(true, core.readMemory(MemoryType.SAVE_RAM) ?: ByteArray(0))
                     core.setControllerPortDevice(0, Device.JOYPAD)
                     if (lockstep != null) core.setControllerPortDevice(1, Device.JOYPAD)
                     val timing = core.avInfo.timing
@@ -270,7 +271,7 @@ class FceummSession(
                                 multiPak.advance(inputMask, { rtc, inputs ->
                                     output.onLanFrame(System.nanoTime() - start, 2)
                                     frameInput = NesInputs(if (multiPak.player == 1) inputs.p1 else inputs.p2, 0)
-                                    multiPak.runSioFrame(rtc, core::run)
+                                    multiPak.runSioFrame(rtc, if (multiPak.player == 1) inputs.p2 else inputs.p1, core::run)
                                 }, {
                                     snapshotNanos = System.nanoTime()
                                     core.readMemory(MemoryType.SAVE_RAM) ?: ByteArray(0)

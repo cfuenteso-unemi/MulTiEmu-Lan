@@ -1168,7 +1168,26 @@ private class GameOutput(
     override fun onLanFrame(waitNanos: Long, delayFrames: Int) =
         counters.onLanFrame(waitNanos, delayFrames, audio, playback)
 
+    private var windowPcm = 0L
+    private var windowVideo = 0
+
+    // mGBA can switch its PCM rate while a game runs (Pokemon uses 65536 Hz),
+    // but the rate reported at load time stays the same. Measure the real one.
+    private fun trackGbaSourceRate() {
+        if (profile.console != Console.GBA || ++windowVideo < 8) return
+        val measured = detectGbaSourceRate(windowPcm, windowVideo)
+        windowPcm = 0
+        windowVideo = 0
+        if (measured != null && measured != sourceRate) {
+            AppLog.record("CORE", "Audio GBA: frecuencia real $measured Hz (antes $sourceRate Hz)")
+            sourceRate = measured
+            remainder = 0
+            havePreviousPcm = false
+        }
+    }
+
     override fun onVideo(width: Int, height: Int, argb: IntArray) {
+        trackGbaSourceRate()
         frame = GameVideoFrame(Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888).asImageBitmap(), ++produced)
     }
 
@@ -1217,6 +1236,7 @@ private class GameOutput(
 
     override fun onAudio(samples: ShortArray, frames: Int) {
         sourceFrames += frames
+        windowPcm += frames
         val queue = playback ?: return
         if (profile.value("mute") == 1) return
         if (sourceRate == outputRate) {
@@ -1237,7 +1257,7 @@ private class GameOutput(
             remainder += outputRate
             while (remainder >= sourceRate) {
                 remainder -= sourceRate
-                if (keepCoreRunning) {
+                if (keepCoreRunning || profile.console == Console.GBA) {
                     val gain = outputRate - remainder
                     converted[index++] = (previousLeft + (left - previousLeft) * gain / outputRate).toShort()
                     converted[index++] = (previousRight + (right - previousRight) * gain / outputRate).toShort()

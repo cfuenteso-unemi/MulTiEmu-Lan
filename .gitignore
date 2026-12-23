@@ -31,3 +31,5 @@ keystore.properties
 *.iso
 *.zip
 *.7z
+
+app/.cxx/

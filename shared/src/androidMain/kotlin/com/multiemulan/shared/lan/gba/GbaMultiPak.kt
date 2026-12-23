@@ -30,32 +30,43 @@ class GbaMultiPak internal constructor(
     private var incomingEvent = GbaLink.Serial.NO_EVENT
     private var sioAttached = false
 
-    internal fun connectSio(libraryAvailable: Boolean) {
-        val local = if (libraryAvailable) {
-            try {
-                when {
-                    GbaSio.abiVersion() != 5 -> 0
-                    GbaSio.attach(player - 1) -> 1
-                    else -> 2
-                }
-            } catch (_: UnsatisfiedLinkError) {
-                0
-            }
-        } else 0
-        sioAttached = local == 1
+    internal fun connectSio(libraryAvailable: Boolean, saveRam: ByteArray = ByteArray(0)) {
+        val local = try {
+            if (libraryAvailable && GbaSio.abiVersion() == 6) 1 else 0
+        } catch (_: UnsatisfiedLinkError) {
+            0
+        }
         channel.send(byteArrayOf(local.toByte()))
         val remote = channel.receive(1).single().toInt()
-        check(local != 2 && remote in 0..1) { "No se pudo conectar el controlador de mGBA." }
-        if (local == 0 || remote == 0) throw GbaSioUnavailable()
+        if (local == 0 || remote != 1) throw GbaSioUnavailable()
+        // Each phone emulates both GBAs, so it needs both battery saves.
+        // The host sends first so large writes never block each other.
+        fun sendSave() {
+            channel.send(ByteBuffer.allocate(4).putInt(saveRam.size).array())
+            channel.send(saveRam)
+        }
+        fun receiveSave(): ByteArray {
+            val size = ByteBuffer.wrap(channel.receive(4)).int
+            check(size in 0..MAX_SAVE) { "Partida del otro jugador inválida." }
+            return channel.receive(size)
+        }
+        val peerSave = if (player == 1) {
+            sendSave()
+            receiveSave()
+        } else {
+            receiveSave().also { sendSave() }
+        }
+        check(GbaSio.attach(player - 1, peerSave)) { "No se pudo conectar el cable de mGBA." }
+        sioAttached = true
         serial.start()
     }
 
-    internal fun runSioFrame(rtcMillis: Long, runFrame: () -> Unit) {
-        check(GbaSio.beginFrame(rtcMillis, frame, incomingFrame, incomingEvent)) {
-            "El controlador SIO dejó de estar disponible."
+    internal fun runSioFrame(rtcMillis: Long, peerButtons: Int, runFrame: () -> Unit) {
+        check(GbaSio.beginFrame(rtcMillis, peerButtons)) {
+            "El cable virtual dejó de estar disponible."
         }
         runFrame()
-        check(GbaSio.endFrame(sioOutput)) { "El controlador SIO dejó de estar disponible." }
+        check(GbaSio.endFrame(sioOutput)) { "Las dos GBA se bloquearon en el cable virtual." }
     }
 
     internal fun detachSio() {
@@ -106,7 +117,8 @@ class GbaMultiPak internal constructor(
             runFrame(rtcMillis(), buffered.removeFirst())
         }
         frame++
-        if (frame % CHECKPOINT_PERIOD == 0L) checkpointDue = true
+        // A single-core state cannot describe the linked pair.
+        if (!sioAttached && frame % CHECKPOINT_PERIOD == 0L) checkpointDue = true
         val active = sioAttached && (sioOutput[1] ushr 48 != 0L ||
             sioOutput[0] != GbaLink.Serial.NO_EVENT || incomingEvent != GbaLink.Serial.NO_EVENT)
         quietFrames = if (active) 0 else minOf(quietFrames + 1, CHECKPOINT_QUIET_FRAMES)
@@ -180,6 +192,7 @@ class GbaMultiPak internal constructor(
 
     private companion object {
         const val INPUT_DELAY = 2
+        const val MAX_SAVE = 128 * 1024
         const val CHECKPOINT_QUIET_FRAMES = 4
         const val CHECKPOINT_PERIOD = 300L
         const val CYCLES_PER_FRAME = 280896L
@@ -191,8 +204,8 @@ class GbaSioUnavailable : IllegalStateException("SIO pendiente · falta el puent
 
 internal object GbaSio {
     external fun abiVersion(): Int
-    external fun attach(player: Int): Boolean
-    external fun beginFrame(rtcMillis: Long, frame: Long, incomingFrame: Long, event: Long): Boolean
+    external fun attach(player: Int, peerSave: ByteArray): Boolean
+    external fun beginFrame(rtcMillis: Long, peerButtons: Int): Boolean
     external fun endFrame(output: LongArray): Boolean
     external fun upstreamError(): String
     external fun detach()

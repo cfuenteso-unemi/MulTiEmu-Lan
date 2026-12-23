@@ -29,8 +29,8 @@ set_property(TARGET mgba_libretro PROPERTY SOURCES "${retro_sources}")
 target_sources(mgba_libretro PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/mgba_sio_jni.c")
 target_include_directories(mgba_libretro PRIVATE "${retro_dir}")
 target_compile_options(mgba_libretro PRIVATE -O2)
-target_link_options(mgba_libretro PRIVATE
-    "-Wl,--wrap=GBASIOWriteRegister"
-    "-Wl,--wrap=GBASIOWriteSIOCNT"
-    "-Wl,--wrap=GBASIOWriteRCNT")
+# The libretro target omits mGBA's in-memory link cable driver.
+if(NOT "${retro_sources}" MATCHES "sio/lockstep\\.c")
+    target_sources(mgba_libretro PRIVATE "${mgba_source}/src/gba/sio/lockstep.c")
+endif()
 set_target_properties(mgba_libretro PROPERTIES PREFIX "lib" OUTPUT_NAME "multiemu_mgba_sio")
