@@ -154,12 +154,14 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
                 DockItem("Carpeta", "▤") { pickFolder(state) },
                 DockItem("Recargar", "⟳", state.root != null) { state.reloadLibrary() },
                 DockItem("Archivo", "◎", ready && state.root != null) { chooseRom(window)?.let { state.openExternal(it) } },
+                DockItem("Cores", "◈") { state.openCores() },
                 DockItem("2ª ventana", "▣") { state.openSecondWindow() },
                 DockItem("Ajustes", "⚙") { state.settingsOpen = true },
             ))
         }
         if (state.settingsOpen) SettingsDialog(state, theme)
         state.menuGame?.let { GameMenuDialog(state, theme, it) }
+        if (state.coresOpen) CoresDialog(state, theme)
         state.lanStatus?.let { LanStatusDialog(state, theme, it) }
     }
 }
@@ -206,6 +208,61 @@ private fun LanStatusDialog(state: DesktopState, theme: ConsoleThemeSpec, text: 
         text = { Text(text, style = theme.label) },
         confirmButton = { TextButton({ state.cancelLan() }) { Text("Cancelar") } },
     )
+}
+
+@Composable
+private fun CoresDialog(state: DesktopState, theme: ConsoleThemeSpec) {
+    AlertDialog(
+        shape = theme.shape, containerColor = theme.surface,
+        onDismissRequest = { state.coresOpen = false },
+        title = { Text("Cores") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
+                state.cores.forEach { core -> CoreRow(state, theme, core) }
+                state.coreMessage?.let { Text(it, style = theme.label) }
+            }
+        },
+        confirmButton = { TextButton({ state.coresOpen = false }) { Text("Cerrar") } },
+    )
+}
+
+private fun buildDate(time: Long): java.time.LocalDate = java.time.LocalDate.ofInstant(
+    if (time > 100_000_000_000L) java.time.Instant.ofEpochMilli(time) else java.time.Instant.ofEpochSecond(time),
+    java.time.ZoneId.systemDefault(),
+)
+
+@Composable
+private fun CoreRow(state: DesktopState, theme: ConsoleThemeSpec, core: DesktopCoreInfo) {
+    Column(
+        Modifier.fillMaxWidth().background(theme.middle.copy(alpha = .35f), theme.shape).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("${core.title} · ${core.console.label}", style = theme.label, color = Ink)
+        Text("Licencia: ${core.license}", style = theme.label)
+        val megabytes = "%.1f MB".format(core.sizeBytes / 1_048_576.0)
+        Text(
+            when {
+                !core.installed -> "No instalado"
+                core.verified -> "Instalado · firma verificada · compilación ${core.buildTime?.let { buildDate(it) }} · $megabytes"
+                else -> "Instalado · sin firma verificada · $megabytes"
+            },
+            style = theme.label,
+        )
+        if (core.needsConsent && !core.installed) {
+            Text("Se descarga solo a tu petición, después de aceptar su licencia.", style = theme.label)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(theme.spacing)) {
+            Pill(
+                when {
+                    core.installed -> "Actualizar"
+                    core.needsConsent -> "Aceptar licencia e instalar"
+                    else -> "Instalar"
+                },
+            ) { state.installCore(core.console) }
+            if (core.installed) Pill("Borrar") { state.deleteCore(core.console) }
+            Pill("Ver licencia") { runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(core.licenseUrl)) } }
+        }
+    }
 }
 
 @Composable

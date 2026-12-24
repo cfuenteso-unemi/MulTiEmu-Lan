@@ -74,6 +74,10 @@ class DesktopState {
     var menuGame by mutableStateOf<LibraryGame?>(null)
     var lanAddress by mutableStateOf(DesktopInstance.guestIp ?: DesktopSettings.get("lanAddress"))
     var lanStatus by mutableStateOf<String?>(null)
+    var coresOpen by mutableStateOf(false)
+    var cores by mutableStateOf(emptyList<DesktopCoreInfo>())
+    var coreBusy by mutableStateOf<Console?>(null)
+    var coreMessage by mutableStateOf<String?>(null)
     var rooms by mutableStateOf(emptyList<DesktopRoom>())
     var browsing by mutableStateOf(false)
 
@@ -321,6 +325,47 @@ class DesktopState {
         discovery = null
         browsing = false
         rooms = emptyList()
+    }
+
+    fun openCores() {
+        coresOpen = true
+        coreMessage = null
+        refreshCores()
+    }
+
+    fun refreshCores() {
+        thread(name = "Cores", isDaemon = true) { cores = Console.entries.map { DesktopCores.info(it) } }
+    }
+
+    fun installCore(console: Console) {
+        if (coreBusy != null) return
+        coreBusy = console
+        coreMessage = "Instalando…"
+        thread(name = "Install core", isDaemon = true) {
+            try {
+                DesktopCores.install(console) { coreMessage = it }
+                coreMessage = "Listo."
+            } catch (failure: Exception) {
+                coreMessage = "Error: ${failure.message ?: failure.javaClass.simpleName}"
+            } finally {
+                coreBusy = null
+                cores = Console.entries.map { DesktopCores.info(it) }
+            }
+        }
+    }
+
+    fun deleteCore(console: Console) {
+        if (playing) {
+            coreMessage = "Sal de la partida antes de borrar un core."
+            return
+        }
+        coreMessage = try {
+            DesktopCores.delete(console)
+            "Core borrado."
+        } catch (failure: Exception) {
+            "Error: ${failure.message ?: failure.javaClass.simpleName}"
+        }
+        refreshCores()
     }
 
     fun closeMenu() {

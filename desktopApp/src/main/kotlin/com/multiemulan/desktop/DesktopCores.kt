@@ -2,6 +2,7 @@ package com.multiemulan.desktop
 
 import com.multiemulan.shared.BuildbotSignature
 import com.multiemulan.shared.Console
+import com.multiemulan.shared.CoreSpec
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
@@ -14,6 +15,18 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
+
+data class DesktopCoreInfo(
+    val console: Console,
+    val title: String,
+    val license: String,
+    val licenseUrl: String,
+    val needsConsent: Boolean,
+    val installed: Boolean,
+    val verified: Boolean,
+    val buildTime: Long?,
+    val sizeBytes: Long,
+)
 
 /**
  * Windows x64 cores from the official libretro Buildbot. Every core is checked against its RACSIG01 sidecar with the
@@ -37,12 +50,57 @@ object DesktopCores {
 
     private val verifying get() = DesktopSettings.get("verifyCores", "true") != "false"
 
-    fun ensure(console: Console, status: (String) -> Unit): File {
-        val target = file(console)
+    private fun checkPlatform() {
         val system = System.getProperty("os.name").orEmpty()
         val arch = System.getProperty("os.arch").orEmpty()
         if (!system.startsWith("Windows", ignoreCase = true) || (arch != "amd64" && arch != "x86_64")) {
             throw IOException("Por ahora solo hay cores de Windows x64. Copia el core a ${DesktopPaths.cores}.")
+        }
+    }
+
+    private fun spec(console: Console) = CoreSpec.entries.first { it.console == console }
+
+    fun info(console: Console): DesktopCoreInfo {
+        val spec = spec(console)
+        val target = file(console)
+        val signature = sidecar(target)
+        var buildTime: Long? = null
+        var verified = false
+        if (target.isFile && signature.isFile) {
+            runCatching { BuildbotSignature.verify(signature.readBytes(), target.name, sha256(target)) }
+                .onSuccess {
+                    buildTime = it
+                    verified = true
+                }
+        }
+        return DesktopCoreInfo(console, spec.title, spec.license, spec.licenseUrl, !spec.bundled,
+            target.isFile, verified, buildTime, if (target.isFile) target.length() else 0L)
+    }
+
+    /** Explicit install or update from the Cores screen. Pressing the button is the user's consent to the license. */
+    fun install(console: Console, status: (String) -> Unit) {
+        checkPlatform()
+        val target = file(console)
+        status("Descargando ${target.name}…")
+        fetchAndInstall(target, sidecar(target))
+    }
+
+    fun delete(console: Console) {
+        val target = file(console)
+        try {
+            Files.deleteIfExists(target.toPath())
+        } catch (failure: FileSystemException) {
+            throw IOException("El core está en uso por otra ventana. Ciérrala y vuelve a intentarlo.", failure)
+        }
+        sidecar(target).delete()
+    }
+
+    fun ensure(console: Console, status: (String) -> Unit): File {
+        val target = file(console)
+        checkPlatform()
+        if (!target.isFile && !spec(console).bundled) {
+            val core = spec(console)
+            throw IOException("Instala ${core.title} desde Cores (licencia: ${core.license}).")
         }
         val signature = sidecar(target)
         if (target.isFile) {
@@ -60,14 +118,14 @@ object DesktopCores {
         } else {
             status("Descargando ${target.name}…")
         }
-        install(target, signature)
+        fetchAndInstall(target, signature)
         return target
     }
 
     private fun isValid(target: File, sidecar: ByteArray): Boolean =
         runCatching { BuildbotSignature.verify(sidecar, target.name, sha256(target)) }.isSuccess
 
-    private fun install(target: File, signature: File) {
+    private fun fetchAndInstall(target: File, signature: File) {
         val zip = download("$BASE${target.name}.zip", MAX_ZIP)
         val sidecarBytes = if (verifying) download("$BASE${target.name}.sig", MAX_SIGNATURE) else null
         val temp = Files.createTempFile(DesktopPaths.cores.toPath(), "core-", ".part")
