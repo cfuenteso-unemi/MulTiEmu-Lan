@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,6 +100,8 @@ private fun App(state: DesktopState, window: Frame) {
 @Composable
 private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: Frame) {
     val ready = !state.busy
+    val active = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(active) { if (active) state.refreshLibrary() }
     val shown = state.games.filter { state.filter == null || it.console == state.filter }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Waves(theme)
@@ -145,6 +149,7 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
             HomeDock(theme, listOf(
                 DockItem("Salas", "♟") { state.status = "Toca un juego y elige Crear sala o Unirse a la sala." },
                 DockItem("Carpeta", "▤") { pickFolder(state) },
+                DockItem("Recargar", "⟳", state.root != null) { state.reloadLibrary() },
                 DockItem("Archivo", "◎", ready && state.root != null) { chooseRom(window)?.let { state.openExternal(it) } },
                 DockItem("2ª ventana", "▣") { state.openSecondWindow() },
                 DockItem("Ajustes", "⚙") { state.settingsOpen = true },

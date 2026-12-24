@@ -84,6 +84,25 @@ class DesktopState {
         refreshLibrary()
     }
 
+    /** Manual reload: shows the result so the user knows the folder was read again. */
+    fun reloadLibrary() {
+        val folder = root
+        if (folder == null) {
+            status = "Configura tu carpeta primero."
+            return
+        }
+        status = "Buscando ROMs…"
+        thread(name = "Scan ROMs", isDaemon = true) {
+            val found = runCatching { DesktopLibrary.scan() }
+            found.onSuccess {
+                if (folder == root) {
+                    games = it
+                    status = "Biblioteca actualizada · ${it.size} ${if (it.size == 1) "juego" else "juegos"}."
+                }
+            }.onFailure { status = "No se pudo leer la carpeta: ${it.message ?: it.javaClass.simpleName}" }
+        }
+    }
+
     fun refreshLibrary() {
         val folder = root
         if (folder == null) {

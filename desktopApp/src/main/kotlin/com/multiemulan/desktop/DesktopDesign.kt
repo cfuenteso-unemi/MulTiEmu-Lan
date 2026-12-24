@@ -156,7 +156,7 @@ internal data class DockItem(val label: String, val icon: String, val enabled: B
 @Composable
 internal fun HomeDock(theme: ConsoleThemeSpec, items: List<DockItem>) {
     Box(Modifier.fillMaxWidth().padding(4.dp), contentAlignment = Alignment.Center) {
-        Row(Modifier.widthIn(max = 520.dp).fillMaxWidth().clip(theme.shape)
+        Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().clip(theme.shape)
             .background(theme.surface.copy(alpha = .82f)).border(1.dp, theme.accent.copy(alpha = .35f), theme.shape)) {
             items.forEach { item ->
                 Column(Modifier.weight(1f).clickable(enabled = item.enabled, onClick = item.action)
