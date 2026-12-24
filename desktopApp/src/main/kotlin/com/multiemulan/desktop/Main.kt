@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.multiemulan.shared.Console
@@ -60,7 +62,7 @@ fun main() = application {
             exitApplication()
         },
         state = state.windowState,
-        title = "MulTiEmu-Lan",
+        title = if (DesktopInstance.number > 1) "MulTiEmu-Lan · ventana ${DesktopInstance.number}" else "MulTiEmu-Lan",
         onPreviewKeyEvent = state::onKey,
     ) {
         App(state, window)
@@ -85,6 +87,8 @@ private fun pickFolder(state: DesktopState) {
 @Composable
 private fun App(state: DesktopState, window: Frame) {
     val theme = consoleTheme(if (state.playing) state.playingConsole else state.filter)
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused) { if (!focused) state.releaseKeys() }
     MaterialTheme(colorScheme = lightColorScheme(primary = theme.accent, surface = Color.White,
         onSurface = Ink, secondary = Blue, surfaceContainerHigh = Color.White)) {
         if (state.playing) PlayScreen(state, theme) else LibraryScreen(state, theme, window)
@@ -142,6 +146,7 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
                 DockItem("Salas", "♟") { state.status = "Toca un juego y elige Crear sala o Unirse a la sala." },
                 DockItem("Carpeta", "▤") { pickFolder(state) },
                 DockItem("Archivo", "◎", ready && state.root != null) { chooseRom(window)?.let { state.openExternal(it) } },
+                DockItem("2ª ventana", "▣") { state.openSecondWindow() },
                 DockItem("Ajustes", "⚙") { state.settingsOpen = true },
             ))
         }

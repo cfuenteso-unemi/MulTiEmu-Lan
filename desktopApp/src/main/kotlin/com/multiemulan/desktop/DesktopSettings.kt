@@ -15,6 +15,6 @@ object DesktopSettings {
     @Synchronized
     fun set(key: String, value: String) {
         values.setProperty(key, value)
-        runCatching { file.outputStream().use { stream -> values.store(stream, null) } }
+        if (DesktopInstance.number == 1) runCatching { file.outputStream().use { stream -> values.store(stream, null) } }
     }
 }

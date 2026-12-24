@@ -72,7 +72,7 @@ class DesktopState {
     var settingsOpen by mutableStateOf(false)
 
     var menuGame by mutableStateOf<LibraryGame?>(null)
-    var lanAddress by mutableStateOf(DesktopSettings.get("lanAddress"))
+    var lanAddress by mutableStateOf(DesktopInstance.guestIp ?: DesktopSettings.get("lanAddress"))
     var lanStatus by mutableStateOf<String?>(null)
 
     @Volatile private var session: DesktopSession? = null
@@ -299,6 +299,21 @@ class DesktopState {
         pressed.clear()
         session?.setButtons(emptySet())
         session?.paused = menuOpen
+    }
+
+    fun releaseKeys() {
+        pressed.clear()
+        session?.setButtons(emptySet())
+    }
+
+    /** Opens another process of the app to test LAN on one PC: host in one window, join 127.0.0.1 in the other. */
+    fun openSecondWindow() {
+        try {
+            DesktopInstance.openAnother()
+            status = "Segunda ventana abierta. Crea la sala en una y únete en la otra con 127.0.0.1."
+        } catch (error: Exception) {
+            status = "No se pudo abrir otra ventana: ${error.message ?: error.javaClass.simpleName}"
+        }
     }
 
     fun toggleFullscreen() {
