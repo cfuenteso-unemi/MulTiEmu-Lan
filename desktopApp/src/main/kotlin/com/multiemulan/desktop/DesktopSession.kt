@@ -146,6 +146,7 @@ class DesktopSession(
                             val snapshot = libretro.saveState()
                                 ?: throw LanProtocolException("El core no pudo guardar el estado de la partida.")
                             network.checkpoint(snapshot)
+                            if (network.frame <= DUMP_UNTIL) dumpCheckpoint(snapshot, network.frame, player)
                         }
                         val mask = buttons
                         frameInput = network?.advance(mask) ?: NesInputs(mask, 0)
@@ -185,6 +186,17 @@ class DesktopSession(
         return current
     }
 
+    /** Debug aid for desync reports: the first checkpoints of each side, to diff them byte by byte. */
+    private fun dumpCheckpoint(snapshot: ByteArray, frame: Int, player: Int) {
+        runCatching {
+            val dir = DesktopStorage.dir(console, "logs")
+            File(dir, "lan-p$player-f$frame.state").writeBytes(snapshot)
+            val digest = MessageDigest.getInstance("SHA-256").digest(snapshot).joinToString("") { "%02x".format(it) }
+            File(dir, "lan-p$player.log").appendText(
+                "t=${System.currentTimeMillis()} frame=$frame size=${snapshot.size} sha256=$digest rom=${rom.name} core=${core.name}\n")
+        }
+    }
+
     private fun File.sha256(): ByteArray {
         val digest = MessageDigest.getInstance("SHA-256")
         inputStream().use { stream ->
@@ -201,5 +213,6 @@ class DesktopSession(
     private companion object {
         const val SAVE_PERIOD = 1800
         const val CHECKPOINT_PERIOD = 300
+        const val DUMP_UNTIL = 600
     }
 }

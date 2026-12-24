@@ -142,7 +142,10 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
                             runCatching { DesktopCovers.load(game, state.downloadArt) }.getOrNull()
                         }
                     }
-                    LibraryCard(theme, game, cover, ready) { state.menuGame = game }
+                    LibraryCard(theme, game, cover, ready) {
+                        state.status = null
+                        state.menuGame = game
+                    }
                 }
             }
             state.status?.let { Text(it, Modifier.align(Alignment.CenterHorizontally).padding(4.dp), color = Ink, style = theme.label) }
