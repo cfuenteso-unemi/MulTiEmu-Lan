@@ -3,6 +3,9 @@ package com.multiemulan.shared.lan.snes
 import com.multiemulan.shared.Console
 import com.multiemulan.shared.lan.core.*
 
+/** Wire protocol version shared by every platform. It replaces the app versionCode in the identity exchange. */
+const val LAN_PROTOCOL = 1
+
 data class LanIdentity(
     val appVersion: Int,
     val core: ByteArray,
@@ -20,13 +23,13 @@ class NesLockstep(internal val channel: LanChannel, val isHost: Boolean) {
         val peer = exchange(0x4e455303.toBytes() + identity.appVersion.toBytes() + identity.core + identity.rom +
             identity.coreVersion.encodeToByteArray().copyOf(64) + identity.abi.encodeToByteArray().copyOf(16) +
             identity.console.ordinal.toBytes())
-        if (peer.readInt(0) != 0x4e455303) throw LanProtocolException("Protocolo LAN incompatible. Usa la misma versión de la app.")
-        if (peer.readInt(4) != identity.appVersion) throw LanProtocolException("La versión de la app no coincide.")
+        if (peer.readInt(0) != 0x4e455303) throw LanProtocolException("Protocolo LAN incompatible. Actualiza la app en ambos dispositivos.")
+        if (peer.readInt(4) != identity.appVersion) throw LanProtocolException("La versión del protocolo LAN no coincide. Actualiza la app en ambos dispositivos.")
         if (peer.readInt(152) != identity.console.ordinal) throw LanProtocolException("La consola no coincide.")
         val sameAbi = peer.copyOfRange(136, 152).contentEquals(identity.abi.encodeToByteArray().copyOf(16))
         val sameVersion = peer.copyOfRange(72, 136).contentEquals(identity.coreVersion.encodeToByteArray().copyOf(64))
         val sameHash = peer.copyOfRange(8, 40).contentEquals(identity.core)
-        if (!sameVersion || (!sameHash && (sameAbi || identity.console == Console.NES))) {
+        if (!sameVersion || (!sameHash && sameAbi)) {
             val action = if (isHost) "El invitado debe instalar el mismo core que el anfitrión."
                 else "Instala en este teléfono el mismo core que usa el anfitrión."
             throw LanProtocolException("La versión o el hash del core no coincide. $action")

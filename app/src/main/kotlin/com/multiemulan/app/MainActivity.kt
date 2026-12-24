@@ -98,6 +98,7 @@ import com.multiemulan.shared.lan.gba.GbaMultiPak
 import com.multiemulan.shared.lan.gba.GbaSioUnavailable
 import com.multiemulan.shared.lan.gba.GbaWireless
 import com.multiemulan.shared.lan.snes.NesLockstep
+import com.multiemulan.shared.lan.snes.LAN_PROTOCOL
 import com.multiemulan.shared.lan.core.lanAddresses
 import com.multiemulan.shared.NesButton
 import com.multiemulan.shared.NesOutput
@@ -957,8 +958,6 @@ class MainActivity : ComponentActivity() {
         }
         if (multiPak == null) showGame()
         else lanStatus = "Conectando SIO… · RTT $sioRtt ms"
-        @Suppress("DEPRECATION")
-        val version = packageManager.getPackageInfo(packageName, 0).versionCode
         if (radio != null) {
             session = GpspSession(applicationContext, output, {
                 if (!reconnect) {
@@ -997,7 +996,7 @@ class MainActivity : ComponentActivity() {
             }
             selected.file
         }, lockstep = if (multiPak == null) NesLockstep(socket, isHost) else null,
-            appVersion = version, coreSpec = selected.core,
+            appVersion = LAN_PROTOCOL, coreSpec = selected.core,
             dataFiles = multiPak?.let { ConsoleFiles(applicationContext, tree, Console.GBA) },
             gbaUsesSrm = profiles.getValue(Console.GBA).value("saveFormat") == 1,
             romTitle = selected.name, multiPak = multiPak,

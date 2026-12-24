@@ -119,6 +119,34 @@ class NesLockstepTest {
         }
     }
 
+    @Test
+    fun differentArchitecturesAcceptDifferentCoreHashWhenVersionMatches() {
+        // Flipping the ABI (136) and the core hash (8) emulates a PC x86_64 peer against an arm64 phone.
+        NesLockstep(TamperedPeer(listOf(136, 8)), true).verify(identity)
+    }
+
+    @Test
+    fun differentArchitecturesStillRejectDifferentCoreVersion() {
+        val failure = assertThrows(LanProtocolException::class.java) {
+            NesLockstep(TamperedPeer(listOf(136, 8, 72)), true).verify(identity)
+        }
+        assertTrue(failure.message.orEmpty().contains("core"))
+    }
+
+    private class TamperedPeer(private val offsets: List<Int>) : LanChannel {
+        private lateinit var sent: ByteArray
+
+        override fun send(bytes: ByteArray) {
+            sent = bytes.copyOf()
+        }
+
+        override fun receive(size: Int): ByteArray = sent.copyOf().apply {
+            offsets.forEach { this[it] = (this[it].toInt() xor 1).toByte() }
+        }
+
+        override fun close() = Unit
+    }
+
     private class ScriptedPeer(private val tamper: Int? = null) : LanChannel {
 
         private lateinit var sent: ByteArray
