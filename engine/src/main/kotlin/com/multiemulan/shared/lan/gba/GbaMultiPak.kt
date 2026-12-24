@@ -1,24 +1,23 @@
 package com.multiemulan.shared.lan.gba
 
-import com.multiemulan.shared.AppLog
 import com.multiemulan.shared.lan.core.LanChannel
 import com.multiemulan.shared.lan.core.LanProtocolException
-import com.multiemulan.shared.lan.core.LanSessionLog
+import com.multiemulan.shared.lan.core.SioLog
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
 /** Session state owned by the core thread. The RTC advances only with emulation. */
-class GbaMultiPak internal constructor(
+class GbaMultiPak constructor(
     private val channel: LanChannel,
-    internal val player: Int,
+    val player: Int,
     private val epochMillis: Long,
     val rttNanos: Long,
 ) : AutoCloseable {
     data class Inputs(val p1: Int, val p2: Int)
 
-    class Checkpoint internal constructor(
+    class Checkpoint constructor(
         val frame: Long,
         val rtcMillis: Long,
         val inputsInFlight: List<Inputs>,
@@ -34,7 +33,7 @@ class GbaMultiPak internal constructor(
     private var incomingEvent = GbaLink.Serial.NO_EVENT
     private var sioAttached = false
 
-    internal fun connectSio(
+    fun connectSio(
         libraryAvailable: Boolean,
         saveRam: ByteArray = ByteArray(0),
         romSha256: ByteArray = ByteArray(0),
@@ -85,7 +84,7 @@ class GbaMultiPak internal constructor(
         }
     }
 
-    internal fun runSioFrame(rtcMillis: Long, peerButtons: Int, runFrame: () -> Unit) {
+    fun runSioFrame(rtcMillis: Long, peerButtons: Int, runFrame: () -> Unit) {
         check(GbaSio.beginFrame(rtcMillis, peerButtons)) {
             "El cable virtual dejó de estar disponible."
         }
@@ -120,7 +119,7 @@ class GbaMultiPak internal constructor(
         }
     }
 
-    internal fun detachSio() {
+    fun detachSio() {
         if (sioAttached) {
             GbaSio.detach()
             sioAttached = false
@@ -202,7 +201,7 @@ class GbaMultiPak internal constructor(
         return remote
     }
 
-    internal fun recordSio(log: LanSessionLog) {
+    fun recordSio(log: SioLog) {
         val state = sioOutput[1]
         val mode = ((state ushr 32) and 0xffff).toShort().toInt()
         val control = state.toInt() and 0xffff
@@ -234,7 +233,7 @@ class GbaMultiPak internal constructor(
                     "errBusy=$errBusy errMode=$errMode errQueue=$errQueue errPeer=$errPeer$sample$upstream"
                 log.record("sio $line")
                 if (modeChanged || upstream.isNotEmpty() || errBusy + errMode + errQueue + errPeer != 0L) {
-                    AppLog.record("SIO", "${log.name} $line")
+                    log.app("SIO", "${log.name} $line")
                 }
             }
             lastSioState = stableState
@@ -258,7 +257,7 @@ class GbaMultiPak internal constructor(
 
 class GbaSioUnavailable : IllegalStateException("SIO pendiente · falta el puente nativo en uno de los dispositivos.")
 
-internal object GbaSio {
+object GbaSio {
     external fun abiVersion(): Int
     external fun attach(player: Int, peerSave: ByteArray): Boolean
     external fun beginFrame(rtcMillis: Long, peerButtons: Int): Boolean

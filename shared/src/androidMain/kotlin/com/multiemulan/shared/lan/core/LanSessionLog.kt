@@ -18,10 +18,10 @@ internal class LanSessionLog(
     private val fallback: ConsoleFiles,
     start: String,
     private val gameOutput: NesOutput,
-) {
+) : SioLog {
     private data class Entry(val millis: Long, val line: String)
     private val started = System.nanoTime()
-    val name = "lan_${SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.ROOT).format(Date())}"
+    override val name = "lan_${SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.ROOT).format(Date())}"
     private val queue = ArrayBlockingQueue<Entry>(256)
     private val dropped = AtomicInteger()
     @Volatile private var ending: Entry? = null
@@ -66,13 +66,17 @@ internal class LanSessionLog(
         Thread(::writeLogs, "LAN log writer").apply { isDaemon = true }.start()
     }
 
-    fun record(message: String) {
+    override fun record(message: String) {
         if (!queue.offer(entry(message))) dropped.incrementAndGet()
     }
 
-    fun allowSioTrace(): Boolean = traces++ < 12
+    override fun allowSioTrace(): Boolean = traces++ < 12
 
-    fun sio(
+    override fun app(tag: String, message: String) {
+        AppLog.record(tag, message)
+    }
+
+    override fun sio(
         completed: Long, staleWords: Long, openWords: Long, busy: Boolean,
         sendWait: Long, tcpWrite: Long, sioWait: Long, changes: Long,
         mode: Int, errBusy: Long, errMode: Long, errQueue: Long, errPeer: Long, pendingAge: Long,

@@ -47,7 +47,7 @@ class GbaLink(private val channel: LanChannel, host: Boolean) {
         return GbaMultiPak(channel, player, epochMillis, samples[samples.size / 2])
     }
 
-    internal data class Frame(
+    data class Frame(
         val number: Long,
         val buttons: Int,
         val event: Long,
@@ -57,7 +57,7 @@ class GbaLink(private val channel: LanChannel, host: Boolean) {
     )
 
     /** One reader and one writer own the socket after the capability exchange. */
-    internal class Serial(private val channel: LanChannel, private val player: Int) : AutoCloseable {
+    class Serial(private val channel: LanChannel, private val player: Int) : AutoCloseable {
         private val outgoing = ArrayBlockingQueue<Frame>(QUEUE_CAPACITY)
         private val incoming = ArrayBlockingQueue<Frame>(QUEUE_CAPACITY)
         private val events = ArrayBlockingQueue<Frame>(QUEUE_CAPACITY)

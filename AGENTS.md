@@ -24,7 +24,7 @@ MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público
 
 ## Estado actual
 
-- **Módulos**: `:engine` (JVM puro, mismos paquetes `com.multiemulan.shared`) contiene el protocolo LAN de NES/SNES, `GbaWireless`, `GpspRfu`, el catálogo de cores y las interfaces de sesión. `:shared` conserva lo que depende de Android. Es la base de la versión de PC. En `:engine` no se usa `internal`, porque `:shared` lo consume.
+- **Módulos**: `:engine` (JVM puro, mismos paquetes `com.multiemulan.shared`) contiene el protocolo LAN de NES/SNES y de GBA (cable `GbaLink`/`GbaMultiPak`, inalámbrico `GbaWireless`/`GpspRfu`), la interfaz `SioLog`, el catálogo de cores y las interfaces de sesión. `:shared` conserva lo que depende de Android. Es la base de la versión de PC. En `:engine` no se usa `internal`, porque `:shared` lo consume.
 
 - **Protocolo LAN**: `LAN_PROTOCOL` (`NesLockstep.kt`, commonMain) sustituye al `versionCode` en el intercambio de identidad para poder jugar entre plataformas. Súbelo cuando cambie el formato de red o la simulación. El hash del core solo se exige igual si ambos lados tienen la misma ABI; la versión del core siempre.
 
