@@ -24,6 +24,8 @@ MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público
 
 ## Estado actual
 
+- **Escritorio** (`:desktopApp`, Compose Desktop + libretro-kmp con JNA): abre ROM de NES, SNES y GBA, teclado, audio a 48 kHz y partidas locales. Los cores de Windows x64 se descargan del Buildbot a `%APPDATA%\MulTiEmu-Lan\cores` sin verificar la firma todavía. Aún sin LAN. Ejecutar: `.\gradlew.bat :desktopApp:run`.
+
 - **Módulos**: `:engine` (JVM puro, mismos paquetes `com.multiemulan.shared`) contiene el protocolo LAN de NES/SNES y de GBA (cable `GbaLink`/`GbaMultiPak`, inalámbrico `GbaWireless`/`GpspRfu`), la interfaz `SioLog`, el catálogo de cores y las interfaces de sesión. `:shared` conserva lo que depende de Android. Es la base de la versión de PC. En `:engine` no se usa `internal`, porque `:shared` lo consume.
 
 - **Protocolo LAN**: `LAN_PROTOCOL` (`NesLockstep.kt`, commonMain) sustituye al `versionCode` en el intercambio de identidad para poder jugar entre plataformas. Súbelo cuando cambie el formato de red o la simulación. El hash del core solo se exige igual si ambos lados tienen la misma ABI; la versión del core siempre.
