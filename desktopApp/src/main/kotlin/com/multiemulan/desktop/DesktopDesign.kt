@@ -130,7 +130,7 @@ internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: Lis
             FilledTonalButton(download, enabled = !downloading && count(filter) > 0, shape = theme.shape) {
                 Text(if (downloading) "Descargando…" else "Descargar portadas", style = theme.label)
             }
-            FilledTonalButton(folder, shape = theme.shape) { Text("Carpeta de ROMs", style = theme.label) }
+            FilledTonalButton(folder, shape = theme.shape) { Text("Cambiar carpeta", style = theme.label) }
         }
     }
 }

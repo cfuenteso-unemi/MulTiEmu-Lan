@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -68,12 +71,12 @@ private fun chooseRom(parent: Frame): File? {
     return File(dialog.directory, name)
 }
 
-private fun chooseFolder(current: File): File? {
-    val chooser = JFileChooser(current).apply {
+private fun pickFolder(state: DesktopState) {
+    val chooser = JFileChooser(state.root).apply {
         fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
-        dialogTitle = "Carpeta de ROMs"
+        dialogTitle = "Carpeta de MulTiEmu-Lan"
     }
-    return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+    if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) state.configure(chooser.selectedFile)
 }
 
 @Composable
@@ -92,13 +95,29 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Waves(theme)
         Column(Modifier.fillMaxSize()) {
-            LibraryHeader(theme, state.filter, state.games, state.downloading, state::selectFilter,
-                { state.downloadCovers(shown) }, { chooseFolder(state.romsFolder)?.let(state::setFolder) })
-            state.artStatus?.let { Text(it, Modifier.align(Alignment.CenterHorizontally), color = Ink) }
-            if (shown.isEmpty()) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text("No hay ROMs en ${state.romsFolder}. Elige otra carpeta o abre un archivo.",
-                        color = Ink, style = theme.label)
+            val root = state.root
+            if (root != null) {
+                LibraryHeader(theme, state.filter, state.games, state.downloading, state::selectFilter,
+                    { state.downloadCovers(shown) }, { pickFolder(state) })
+                state.artStatus?.let { Text(it, Modifier.align(Alignment.CenterHorizontally), color = Ink) }
+            }
+            if (root == null) {
+                Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Configura tu carpeta", color = Ink, style = MaterialTheme.typography.headlineSmall)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Elige una carpeta y MulTiEmu-Lan creará dentro emulators/nes, snes y gba, cada una con " +
+                        "roms, saves, savestates, backups, bios, cache, covers, shaders y logs. " +
+                        "Es la misma estructura que usa la app de Android.",
+                        color = Ink, style = theme.label, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(16.dp))
+                    Pill("Elegir carpeta") { pickFolder(state) }
+                }
+            } else if (shown.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text("No hay ROMs. Copia tus juegos a ${File(root, "emulators")} " +
+                        "(carpeta de cada consola, subcarpeta roms) o usa Archivo.",
+                        color = Ink, style = theme.label, textAlign = TextAlign.Center)
                 }
             } else LazyVerticalGrid(
                 columns = GridCells.Adaptive(132.dp),
@@ -118,8 +137,8 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
             state.status?.let { Text(it, Modifier.align(Alignment.CenterHorizontally).padding(4.dp), color = Ink, style = theme.label) }
             HomeDock(theme, listOf(
                 DockItem("Salas", "♟", enabled = false) {},
-                DockItem("ROMs", "▤", ready) { chooseFolder(state.romsFolder)?.let(state::setFolder) },
-                DockItem("Archivo", "◎", ready) { chooseRom(window)?.let { state.open(it) } },
+                DockItem("Carpeta", "▤") { pickFolder(state) },
+                DockItem("Archivo", "◎", ready && state.root != null) { chooseRom(window)?.let { state.openExternal(it) } },
                 DockItem("Ajustes", "⚙") { state.settingsOpen = true },
             ))
         }
@@ -142,7 +161,7 @@ private fun SettingsDialog(state: DesktopState, theme: ConsoleThemeSpec) {
                 Pill("Proporción · " + listOf("Nativa", "4:3", "3:2")[state.aspect], state::cycleAspect)
                 Pill("Filtro · " + if (state.smooth) "Suave" else "Píxel", state::toggleSmooth)
                 Pill("Limpiar caché de portadas", state::clearCovers)
-                Text("ROMs: ${state.romsFolder}", style = theme.label)
+                Text("Carpeta: ${state.root ?: "sin configurar"}", style = theme.label)
                 Text("Datos: ${DesktopPaths.base}", style = theme.label)
             }
         },

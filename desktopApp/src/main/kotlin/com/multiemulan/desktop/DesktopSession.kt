@@ -67,11 +67,11 @@ class DesktopSession(
     }
 
     private fun play() {
-        val saveFile = File(DesktopPaths.saves, rom.nameWithoutExtension + ".sav")
+        val saveFile = File(DesktopStorage.dir(console, "saves"), rom.nameWithoutExtension + ".sav")
         var audio: AudioOut? = null
         val frontend = object : LibretroFrontend {
-            override val systemDirectory = DesktopPaths.system.path
-            override val saveDirectory = DesktopPaths.saves.path
+            override val systemDirectory = DesktopStorage.dir(console, "bios").path
+            override val saveDirectory = DesktopStorage.dir(console, "saves").path
 
             override fun onVideoFrame(frame: VideoFrame) = publish(frame)
 

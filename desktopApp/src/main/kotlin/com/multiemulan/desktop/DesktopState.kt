@@ -40,8 +40,7 @@ class DesktopState {
 
     var games by mutableStateOf(emptyList<LibraryGame>())
     var filter by mutableStateOf(Console.entries.find { it.name == DesktopSettings.get("filter") })
-    var romsFolder by mutableStateOf(DesktopSettings.get("romsFolder").takeIf { it.isNotBlank() }?.let(::File)
-        ?.takeIf { it.isDirectory } ?: DesktopLibrary.defaultFolder)
+    var root by mutableStateOf(DesktopStorage.root)
     var downloadArt by mutableStateOf(DesktopSettings.get("downloadArt", "true") == "true")
     var aspect by mutableIntStateOf(DesktopSettings.get("aspect", "0").toIntOrNull()?.coerceIn(0, 2) ?: 0)
     var smooth by mutableStateOf(DesktopSettings.get("smooth", "false") == "true")
@@ -65,17 +64,28 @@ class DesktopState {
     }
 
     fun refreshLibrary() {
-        val root = romsFolder
+        val folder = root
+        if (folder == null) {
+            games = emptyList()
+            return
+        }
         thread(name = "Scan ROMs", isDaemon = true) {
-            val found = runCatching { DesktopLibrary.scan(root) }.getOrDefault(emptyList())
-            if (root == romsFolder) games = found
+            val found = runCatching { DesktopLibrary.scan() }.getOrDefault(emptyList())
+            if (folder == root) games = found
         }
     }
 
-    fun setFolder(folder: File) {
-        romsFolder = folder
-        DesktopSettings.set("romsFolder", folder.absolutePath)
-        refreshLibrary()
+    fun configure(folder: File) {
+        try {
+            DesktopStorage.configure(folder)
+            root = DesktopStorage.root
+            status = null
+            artStatus = null
+            coversVersion++
+            refreshLibrary()
+        } catch (error: Exception) {
+            status = "No se pudo preparar la carpeta: ${error.message ?: error.javaClass.simpleName}"
+        }
     }
 
     fun selectFilter(console: Console?) {
@@ -130,24 +140,30 @@ class DesktopState {
         }
     }
 
-    fun open(game: LibraryGame) = open(game.file, game.console)
+    fun open(game: LibraryGame) = launch(game.file, game.console, copy = false)
 
-    fun open(rom: File) {
+    /** A ROM picked with "Archivo": it is copied into the library first, like on Android. */
+    fun openExternal(rom: File) {
         val console = DesktopLibrary.consoleOf(rom)
         if (console == null) {
             status = "Formato no admitido: .${rom.extension}"
             return
         }
-        open(rom, console)
+        launch(rom, console, copy = true)
     }
 
-    private fun open(rom: File, console: Console) {
+    private fun launch(source: File, console: Console, copy: Boolean) {
+        if (root == null) {
+            status = "Configura tu carpeta primero."
+            return
+        }
         stop()
         busy = true
         status = "Preparando ${console.label}…"
         thread(name = "Open ROM", isDaemon = true) {
             try {
                 val core = DesktopCores.ensure(console) { status = it }
+                val rom = if (copy) DesktopLibrary.keep(source).file.also { refreshLibrary() } else source
                 lateinit var next: DesktopSession
                 next = DesktopSession(console, core, rom, { frame = it }, { status = it }) { failure ->
                     if (session === next) {

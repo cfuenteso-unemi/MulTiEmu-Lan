@@ -21,14 +21,17 @@ import kotlin.math.roundToInt
 
 /** Box art from the libretro-thumbnails repositories, cached under %APPDATA%/MulTiEmu-Lan/covers. */
 object DesktopCovers {
-    private val folder = File(DesktopPaths.base, "covers").apply { mkdirs() }
+    private fun folder(console: Console): File = DesktopStorage.dir(console, "covers")
     private val tags = Regex("""\[[^]]*]|\([^)]*\)""")
     private val catalogs = mutableMapOf<String, List<String>>()
     private val aliases = mapOf("esmeralda" to "emerald", "rojo fuego" to "firered",
         "verde hoja" to "leafgreen", "rubi" to "ruby", "zafiro" to "sapphire")
 
     fun clear() {
-        folder.listFiles().orEmpty().filter { it.name.startsWith("box-") }.forEach { it.delete() }
+        if (DesktopStorage.root == null) return
+        Console.entries.forEach { console ->
+            folder(console).listFiles().orEmpty().filter { it.name.startsWith("box-") }.forEach { it.delete() }
+        }
     }
 
     private fun words(title: String): Set<String> {
@@ -74,7 +77,7 @@ object DesktopCovers {
     fun load(game: LibraryGame, download: Boolean): ImageBitmap? {
         val title = game.file.nameWithoutExtension
         val hash = MessageDigest.getInstance("SHA-256").digest(title.toByteArray()).joinToString("") { "%02x".format(it) }
-        val cached = File(folder, "box-$hash.png")
+        val cached = File(folder(game.console), "box-$hash.png")
         val limit = 4 * 1024 * 1024
         if (cached.isFile) decode(cached.readBytes())?.let { return it }
         if (!download) return null
@@ -105,7 +108,7 @@ object DesktopCovers {
             bytes = fetch(raw + encode(best), limit) ?: return null
         }
         val image = decode(bytes) ?: throw IOException("Imagen no válida")
-        val temp = File(folder, cached.name + ".tmp")
+        val temp = File(cached.parentFile, cached.name + ".tmp")
         temp.writeBytes(bytes)
         Files.move(temp.toPath(), cached.toPath(), StandardCopyOption.REPLACE_EXISTING)
         return image
