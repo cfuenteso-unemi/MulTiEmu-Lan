@@ -1,6 +1,7 @@
 package com.multiemulan.desktop
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
@@ -9,6 +10,10 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowState
 import com.multiemulan.shared.Console
 import com.multiemulan.shared.NesButton
 import java.io.File
@@ -31,33 +36,132 @@ private val KEYS = mapOf(
 )
 
 class DesktopState {
+    val windowState = WindowState(size = DpSize(1100.dp, 720.dp))
+
+    var games by mutableStateOf(emptyList<LibraryGame>())
+    var filter by mutableStateOf(Console.entries.find { it.name == DesktopSettings.get("filter") })
+    var romsFolder by mutableStateOf(DesktopSettings.get("romsFolder").takeIf { it.isNotBlank() }?.let(::File)
+        ?.takeIf { it.isDirectory } ?: DesktopLibrary.defaultFolder)
+    var downloadArt by mutableStateOf(DesktopSettings.get("downloadArt", "true") == "true")
+    var aspect by mutableIntStateOf(DesktopSettings.get("aspect", "0").toIntOrNull()?.coerceIn(0, 2) ?: 0)
+    var smooth by mutableStateOf(DesktopSettings.get("smooth", "false") == "true")
+    var coversVersion by mutableIntStateOf(0)
+    var artStatus by mutableStateOf<String?>(null)
+    var downloading by mutableStateOf(false)
+
     var frame by mutableStateOf<ImageBitmap?>(null)
-    var status by mutableStateOf("Abre una ROM (.nes, .sfc, .smc, .gba).")
+    var status by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
+    var playing by mutableStateOf(false)
+    var playingConsole by mutableStateOf<Console?>(null)
+    var menuOpen by mutableStateOf(false)
+    var settingsOpen by mutableStateOf(false)
+
     @Volatile private var session: DesktopSession? = null
     private val pressed = ConcurrentHashMap.newKeySet<NesButton>()
 
-    fun open(rom: File) {
-        stop()
-        val console = when (rom.extension.lowercase()) {
-            "nes" -> Console.NES
-            "sfc", "smc" -> Console.SNES
-            "gba" -> Console.GBA
-            else -> {
-                status = "Formato no admitido: .${rom.extension}"
-                return
-            }
+    init {
+        refreshLibrary()
+    }
+
+    fun refreshLibrary() {
+        val root = romsFolder
+        thread(name = "Scan ROMs", isDaemon = true) {
+            val found = runCatching { DesktopLibrary.scan(root) }.getOrDefault(emptyList())
+            if (root == romsFolder) games = found
         }
+    }
+
+    fun setFolder(folder: File) {
+        romsFolder = folder
+        DesktopSettings.set("romsFolder", folder.absolutePath)
+        refreshLibrary()
+    }
+
+    fun selectFilter(console: Console?) {
+        filter = console
+        DesktopSettings.set("filter", console?.name.orEmpty())
+    }
+
+    fun chooseDownloadArt(value: Boolean) {
+        downloadArt = value
+        DesktopSettings.set("downloadArt", value.toString())
+        coversVersion++
+    }
+
+    fun cycleAspect() {
+        aspect = (aspect + 1) % 3
+        DesktopSettings.set("aspect", aspect.toString())
+    }
+
+    fun toggleSmooth() {
+        smooth = !smooth
+        DesktopSettings.set("smooth", smooth.toString())
+    }
+
+    fun clearCovers() {
+        DesktopCovers.clear()
+        coversVersion++
+        artStatus = "Caché de portadas vacía."
+    }
+
+    fun downloadCovers(entries: List<LibraryGame>) {
+        if (downloading) return
+        downloading = true
+        artStatus = "Descargando portadas…"
+        thread(name = "Covers", isDaemon = true) {
+            var found = 0
+            var missing = 0
+            var errors = 0
+            var detail = ""
+            for ((index, entry) in entries.withIndex()) {
+                artStatus = "Descargando · ${index + 1}/${entries.size} · ${entry.name}"
+                try {
+                    if (DesktopCovers.load(entry, true) == null) missing++ else found++
+                } catch (failure: Exception) {
+                    errors++
+                    detail = failure.message.orEmpty()
+                }
+            }
+            downloading = false
+            coversVersion++
+            artStatus = "Encontradas: $found · No encontradas: $missing" +
+                (if (errors > 0) " · Error: $errors" else "") + (if (detail.isNotBlank()) " ($detail)" else "")
+        }
+    }
+
+    fun open(game: LibraryGame) = open(game.file, game.console)
+
+    fun open(rom: File) {
+        val console = DesktopLibrary.consoleOf(rom)
+        if (console == null) {
+            status = "Formato no admitido: .${rom.extension}"
+            return
+        }
+        open(rom, console)
+    }
+
+    private fun open(rom: File, console: Console) {
+        stop()
         busy = true
         status = "Preparando ${console.label}…"
         thread(name = "Open ROM", isDaemon = true) {
             try {
                 val core = DesktopCores.ensure(console) { status = it }
-                val next = DesktopSession(console, core, rom, { frame = it }, { status = it }) { failure ->
-                    if (failure != null) status = "Error: ${failure.message ?: failure.javaClass.simpleName}"
+                lateinit var next: DesktopSession
+                next = DesktopSession(console, core, rom, { frame = it }, { status = it }) { failure ->
+                    if (session === next) {
+                        session = null
+                        playing = false
+                        menuOpen = false
+                        frame = null
+                        status = failure?.let { "Error: ${it.message ?: it.javaClass.simpleName}" }
+                    }
                 }
                 session = next
+                playingConsole = console
                 next.setButtons(pressed.toSet())
+                playing = true
                 next.start()
             } catch (error: Exception) {
                 status = "Error: ${error.message ?: error.javaClass.simpleName}"
@@ -68,12 +172,38 @@ class DesktopState {
     }
 
     fun stop() {
-        session?.stop()
+        val current = session
         session = null
+        playing = false
+        menuOpen = false
         frame = null
+        current?.stop()
+    }
+
+    fun toggleMenu() {
+        menuOpen = !menuOpen
+        pressed.clear()
+        session?.setButtons(emptySet())
+        session?.paused = menuOpen
+    }
+
+    fun toggleFullscreen() {
+        windowState.placement = if (windowState.placement == WindowPlacement.Fullscreen) {
+            WindowPlacement.Floating
+        } else WindowPlacement.Fullscreen
     }
 
     fun onKey(event: KeyEvent): Boolean {
+        if (event.type == KeyEventType.KeyDown && event.key == Key.F11) {
+            toggleFullscreen()
+            return true
+        }
+        if (!playing) return false
+        if (event.key == Key.Escape) {
+            if (event.type == KeyEventType.KeyDown) toggleMenu()
+            return true
+        }
+        if (menuOpen || settingsOpen) return false
         val button = KEYS[event.key] ?: return false
         when (event.type) {
             KeyEventType.KeyDown -> pressed.add(button)

@@ -2,30 +2,48 @@ package com.multiemulan.desktop
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import javax.swing.JFileChooser
 import kotlin.math.roundToInt
 
 fun main() = application {
@@ -35,10 +53,11 @@ fun main() = application {
             state.stop()
             exitApplication()
         },
+        state = state.windowState,
         title = "MulTiEmu-Lan",
         onPreviewKeyEvent = state::onKey,
     ) {
-        MaterialTheme { Screen(state, window) }
+        App(state, window)
     }
 }
 
@@ -49,26 +68,132 @@ private fun chooseRom(parent: Frame): File? {
     return File(dialog.directory, name)
 }
 
-@Composable
-private fun Screen(state: DesktopState, window: Frame) {
-    Column(Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { chooseRom(window)?.let(state::open) }, enabled = !state.busy) { Text("Abrir ROM") }
-            Spacer(Modifier.width(12.dp))
-            Text(state.status, color = Color.White)
-        }
-        Canvas(Modifier.fillMaxSize()) {
-            val frame = state.frame ?: return@Canvas
-            if (size.width <= 0f || size.height <= 0f) return@Canvas
-            val ratio = frame.width.toFloat() / frame.height
-            val height = minOf(size.width / ratio, size.height).roundToInt()
-            val width = (height * ratio).roundToInt()
-            drawImage(
-                image = frame,
-                dstSize = IntSize(width, height),
-                dstOffset = IntOffset(((size.width - width) / 2).roundToInt(), ((size.height - height) / 2).roundToInt()),
-                filterQuality = FilterQuality.None,
-            )
-        }
+private fun chooseFolder(current: File): File? {
+    val chooser = JFileChooser(current).apply {
+        fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+        dialogTitle = "Carpeta de ROMs"
     }
+    return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+}
+
+@Composable
+private fun App(state: DesktopState, window: Frame) {
+    val theme = consoleTheme(if (state.playing) state.playingConsole else state.filter)
+    MaterialTheme(colorScheme = lightColorScheme(primary = theme.accent, surface = Color.White,
+        onSurface = Ink, secondary = Blue, surfaceContainerHigh = Color.White)) {
+        if (state.playing) PlayScreen(state, theme) else LibraryScreen(state, theme, window)
+    }
+}
+
+@Composable
+private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: Frame) {
+    val ready = !state.busy
+    val shown = state.games.filter { state.filter == null || it.console == state.filter }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Waves(theme)
+        Column(Modifier.fillMaxSize()) {
+            LibraryHeader(theme, state.filter, state.games, state.downloading, state::selectFilter,
+                { state.downloadCovers(shown) }, { chooseFolder(state.romsFolder)?.let(state::setFolder) })
+            state.artStatus?.let { Text(it, Modifier.align(Alignment.CenterHorizontally), color = Ink) }
+            if (shown.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("No hay ROMs en ${state.romsFolder}. Elige otra carpeta o abre un archivo.",
+                        color = Ink, style = theme.label)
+                }
+            } else LazyVerticalGrid(
+                columns = GridCells.Adaptive(132.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(8.dp),
+            ) {
+                items(shown.size, key = { "${shown[it].console}/${shown[it].file.absolutePath}" }) { index ->
+                    val game = shown[index]
+                    val cover by produceState<ImageBitmap?>(null, game, state.coversVersion, state.downloadArt) {
+                        value = withContext(Dispatchers.IO) {
+                            runCatching { DesktopCovers.load(game, state.downloadArt) }.getOrNull()
+                        }
+                    }
+                    LibraryCard(theme, game, cover, ready) { state.open(game) }
+                }
+            }
+            state.status?.let { Text(it, Modifier.align(Alignment.CenterHorizontally).padding(4.dp), color = Ink, style = theme.label) }
+            HomeDock(theme, listOf(
+                DockItem("Salas", "♟", enabled = false) {},
+                DockItem("ROMs", "▤", ready) { chooseFolder(state.romsFolder)?.let(state::setFolder) },
+                DockItem("Archivo", "◎", ready) { chooseRom(window)?.let { state.open(it) } },
+                DockItem("Ajustes", "⚙") { state.settingsOpen = true },
+            ))
+        }
+        if (state.settingsOpen) SettingsDialog(state, theme)
+    }
+}
+
+@Composable
+private fun SettingsDialog(state: DesktopState, theme: ConsoleThemeSpec) {
+    AlertDialog(
+        shape = theme.shape, containerColor = theme.surface,
+        onDismissRequest = { state.settingsOpen = false },
+        title = { Text("Ajustes") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Descargar portadas", Modifier.weight(1f))
+                    Switch(state.downloadArt, state::chooseDownloadArt)
+                }
+                Pill("Proporción · " + listOf("Nativa", "4:3", "3:2")[state.aspect], state::cycleAspect)
+                Pill("Filtro · " + if (state.smooth) "Suave" else "Píxel", state::toggleSmooth)
+                Pill("Limpiar caché de portadas", state::clearCovers)
+                Text("ROMs: ${state.romsFolder}", style = theme.label)
+                Text("Datos: ${DesktopPaths.base}", style = theme.label)
+            }
+        },
+        confirmButton = { TextButton({ state.settingsOpen = false }) { Text("Cerrar") } },
+    )
+}
+
+@Composable
+private fun PlayScreen(state: DesktopState, theme: ConsoleThemeSpec) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
+        Canvas(Modifier.fillMaxSize()) {
+            state.frame?.let { drawGame(it, state.aspect, state.smooth) }
+        }
+        TextButton(onClick = state::toggleMenu, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+            .size(48.dp).background(Ink.copy(alpha = .65f), CircleShape).border(1.dp, Cyan, CircleShape).clip(CircleShape)) {
+            Text("Ⅱ", color = Color.White)
+        }
+        state.status?.let {
+            Text(it, color = Color.White, style = theme.label, modifier = Modifier.align(Alignment.TopStart).padding(8.dp))
+        }
+        if (state.menuOpen) AlertDialog(
+            onDismissRequest = state::toggleMenu, shape = theme.shape,
+            containerColor = theme.surface.copy(alpha = .94f),
+            title = { Text("Menú rápido · ${state.playingConsole?.label.orEmpty()}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
+                    PanelAction(theme, "Continuar", state::toggleMenu)
+                    PanelAction(theme, "Pantalla completa (F11)", state::toggleFullscreen)
+                    PanelAction(theme, "Proporción · " + listOf("Nativa", "4:3", "3:2")[state.aspect], state::cycleAspect)
+                    PanelAction(theme, "Filtro · " + if (state.smooth) "Suave" else "Píxel", state::toggleSmooth)
+                    PanelAction(theme, "Salir al menú", state::stop)
+                }
+            },
+            confirmButton = {},
+        )
+    }
+}
+
+private fun DrawScope.drawGame(frame: ImageBitmap, aspect: Int, smooth: Boolean) {
+    if (size.width <= 0f || size.height <= 0f) return
+    val ratio = when (aspect) {
+        1 -> 4f / 3
+        2 -> 1.5f
+        else -> frame.width.toFloat() / frame.height
+    }
+    val height = minOf(size.width / ratio, size.height).roundToInt()
+    val width = (height * ratio).roundToInt()
+    drawImage(
+        image = frame,
+        dstSize = IntSize(width, height),
+        dstOffset = IntOffset(((size.width - width) / 2).roundToInt(), ((size.height - height) / 2).roundToInt()),
+        filterQuality = if (smooth) FilterQuality.Low else FilterQuality.None,
+    )
 }

@@ -29,6 +29,7 @@ class DesktopSession(
 ) {
     @Volatile private var stopped = false
     @Volatile private var buttons = 0
+    @Volatile var paused = false
     private val thread = Thread({ emulate() }, "Emulation").apply { isDaemon = true }
     private var image: BufferedImage? = null
 
@@ -101,6 +102,11 @@ class DesktopSession(
                 var deadline = System.nanoTime()
                 var frames = 0
                 while (!stopped) {
+                    if (paused) {
+                        while (paused && !stopped) Thread.sleep(16)
+                        deadline = System.nanoTime()
+                        continue
+                    }
                     libretro.run()
                     if (++frames % SAVE_PERIOD == 0) saved = flush(libretro, saveFile, saved)
                     deadline += frameNanos
