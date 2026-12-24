@@ -7,7 +7,8 @@ import com.multiemulan.shared.NesButton
 import com.multiemulan.shared.lan.core.LanProtocolException
 import com.multiemulan.shared.lan.snes.LAN_PROTOCOL
 import com.multiemulan.shared.lan.snes.LanIdentity
-import com.multiemulan.shared.lan.snes.LanPipeline
+import com.multiemulan.shared.lan.snes.RollbackHost
+import com.multiemulan.shared.lan.snes.RollbackPipeline
 import com.multiemulan.shared.lan.snes.NesInputs
 import com.multiemulan.shared.lan.snes.NesLockstep
 import com.multiemulan.shared.lan.snes.buttonMask
@@ -85,6 +86,7 @@ class DesktopSession(
         val scratch = if (lan != null) Files.createTempDirectory("multiemu-lan-").toFile() else null
         val saveFile = if (lan == null) File(DesktopStorage.dir(console, "saves"), rom.nameWithoutExtension + ".sav") else null
         var frameInput = NesInputs(0, 0)
+        var presenting = true
         var audio: AudioOut? = null
         val frontend = object : LibretroFrontend {
             override val systemDirectory =
@@ -92,10 +94,12 @@ class DesktopSession(
             override val saveDirectory =
                 (if (scratch != null) File(scratch, "saves").apply { mkdirs() } else DesktopStorage.dir(console, "saves")).path
 
-            override fun onVideoFrame(frame: VideoFrame) = publish(frame)
+            override fun onVideoFrame(frame: VideoFrame) {
+                if (presenting) publish(frame)
+            }
 
             override fun onAudio(samples: ShortArray, frames: Int) {
-                audio?.write(samples, frames)
+                if (presenting) audio?.write(samples, frames)
             }
 
             override fun inputState(port: Int, device: Int, index: Int, id: Int): Short {
@@ -132,36 +136,46 @@ class DesktopSession(
                 check(timing.fps.isFinite() && timing.fps > 0) { "El core no informó una velocidad válida." }
                 audio = AudioOut.open(timing.sampleRate.roundToInt())
                 val frameNanos = (1_000_000_000.0 / timing.fps).roundToLong()
-                val network = lan?.let { LanPipeline(it, frameNanos) }
+                val network = lan?.let {
+                    RollbackPipeline(it, frameNanos, object : RollbackHost {
+                        override fun save(): ByteArray = libretro.saveState()
+                            ?: throw LanProtocolException("El core no pudo guardar el estado de la partida.")
+
+                        override fun load(state: ByteArray) {
+                            if (!libretro.loadState(state)) throw LanProtocolException("El core no pudo restaurar el estado de la partida.")
+                        }
+
+                        override fun step(inputs: NesInputs, present: Boolean) {
+                            frameInput = inputs
+                            presenting = present
+                            libretro.run()
+                            presenting = true
+                        }
+                    })
+                }
                 try {
                     var deadline = System.nanoTime()
                     var frames = 0
-                    var lastRtt = -1L
                     while (!stopped) {
                         if (paused && network == null) {
                             while (paused && !stopped) Thread.sleep(16)
                             deadline = System.nanoTime()
                             continue
                         }
-                        if (network != null && network.frame % CHECKPOINT_PERIOD == 0) {
-                            val snapshot = libretro.saveState()
-                                ?: throw LanProtocolException("El core no pudo guardar el estado de la partida.")
-                            network.checkpoint(snapshot)
-                            if (network.frame <= DUMP_UNTIL) dumpCheckpoint(snapshot, network.frame, player)
-                        }
                         val mask = buttons
-                        frameInput = network?.advance(mask) ?: NesInputs(mask, 0)
-                        libretro.run()
                         if (network != null) {
+                            network.tick(mask)
                             val rtt = network.rtt
-                            if (rtt != lastRtt && rtt >= 0 && network.frame % 60 == 0) {
-                                lastRtt = rtt
-                                onStatus("$label · LAN P$player · RTT ${"%.1f".format(rtt / 1e6)} ms")
+                            if (network.frame % 60 == 0 && rtt >= 0) {
+                                onStatus("$label · LAN P$player · RTT ${"%.1f".format(rtt / 1e6)} ms · " +
+                                    "adelanto ${network.delayFrames} · rollbacks ${network.rollbacks} (máx. ${network.longestRollback})")
                             }
-                        } else if (saveFile != null && ++frames % SAVE_PERIOD == 0) {
-                            saved = flush(libretro, saveFile, saved)
+                        } else {
+                            frameInput = NesInputs(mask, 0)
+                            libretro.run()
+                            if (saveFile != null && ++frames % SAVE_PERIOD == 0) saved = flush(libretro, saveFile, saved)
                         }
-                        deadline += frameNanos
+                        deadline += frameNanos + (network?.syncNanos ?: 0L)
                         val remaining = deadline - System.nanoTime()
                         if (remaining > 0) LockSupport.parkNanos(remaining)
                         else if (remaining < -frameNanos) deadline = System.nanoTime()
@@ -187,17 +201,6 @@ class DesktopSession(
         return current
     }
 
-    /** Debug aid for desync reports: the first checkpoints of each side, to diff them byte by byte. */
-    private fun dumpCheckpoint(snapshot: ByteArray, frame: Int, player: Int) {
-        runCatching {
-            val dir = DesktopStorage.dir(console, "logs")
-            File(dir, "lan-p$player-f$frame.state").writeBytes(snapshot)
-            val digest = MessageDigest.getInstance("SHA-256").digest(snapshot).joinToString("") { "%02x".format(it) }
-            File(dir, "lan-p$player.log").appendText(
-                "t=${System.currentTimeMillis()} frame=$frame size=${snapshot.size} sha256=$digest rom=${rom.name} core=${core.name}\n")
-        }
-    }
-
     private fun File.sha256(): ByteArray {
         val digest = MessageDigest.getInstance("SHA-256")
         inputStream().use { stream ->
@@ -213,7 +216,5 @@ class DesktopSession(
 
     private companion object {
         const val SAVE_PERIOD = 1800
-        const val CHECKPOINT_PERIOD = 300
-        const val DUMP_UNTIL = 600
     }
 }

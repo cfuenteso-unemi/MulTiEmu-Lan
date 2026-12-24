@@ -130,6 +130,7 @@ class FceummSession(
             Files.createTempDirectory(context.cacheDir.toPath(), "lan-core-").toFile()
         } else null
         var frameInput = NesInputs(0, 0)
+        var presenting = true
         var audioNanos = 0L
         val stem = File(romTitle.replace('\\', '/')).name.substringBeforeLast('.').ifBlank { "ROM" }
         val directories = scratch ?: File(context.filesDir, "emulators/${coreSpec.console.name.lowercase()}")
@@ -138,10 +139,12 @@ class FceummSession(
             override val systemDirectory = (bios ?: File(directories, if (scratch == null) "bios" else "system").apply { mkdirs() }).path
             override val saveDirectory = File(directories, "saves").apply { mkdirs() }.path
 
-            override fun onVideoFrame(frame: VideoFrame) =
-                output.onVideo(frame.width, frame.height, frame.pixels)
+            override fun onVideoFrame(frame: VideoFrame) {
+                if (presenting) output.onVideo(frame.width, frame.height, frame.pixels)
+            }
 
             override fun onAudio(samples: ShortArray, frames: Int) {
+                if (!presenting) return
                 if (log == null) {
                     output.onAudio(samples, frames)
                 } else {
@@ -227,7 +230,25 @@ class FceummSession(
                     check(timing.fps.isFinite() && timing.fps > 0)
                     val frameNanos = (1_000_000_000.0 / timing.fps).roundToLong()
                     output.onAudioStart(timing.sampleRate.takeIf { it.isFinite() && it > 0 }?.roundToInt() ?: 0)
-                    val network = lockstep?.let { LanPipeline(it, frameNanos) }
+                    val network = lockstep?.let {
+                        RollbackPipeline(it, frameNanos, object : RollbackHost {
+                            override fun save(): ByteArray = core.saveState()
+                                ?: throw LanProtocolException("${coreSpec.title} no pudo guardar el estado de la partida.")
+
+                            override fun load(state: ByteArray) {
+                                if (!core.loadState(state)) {
+                                    throw LanProtocolException("${coreSpec.title} no pudo restaurar el estado de la partida.")
+                                }
+                            }
+
+                            override fun step(inputs: NesInputs, present: Boolean) {
+                                frameInput = inputs
+                                presenting = present
+                                core.run()
+                                presenting = true
+                            }
+                        })
+                    }
                     multiPak?.let {
                         output.onLanCheckpoint(it.rttNanos, 0L, 0L)
                         output.onLanFrame(0L, 2)
@@ -253,17 +274,15 @@ class FceummSession(
                                 output.onResume()
                                 deadline = System.nanoTime()
                             }
-                            if (network != null && network.frame % 300 == 0) {
-                                val start = System.nanoTime()
-                                val state = core.saveState() ?: throw LanProtocolException("${coreSpec.title} no pudo guardar el estado de la partida.")
-                                saveTime = System.nanoTime() - start
-                                network.checkpoint(state)
-                                checkpointNanos = System.nanoTime() - start
-                            }
+                            // Rollback: la sesion de red guarda y compara los estados por si misma.
                             val inputMask = pollButtons()
                             if (multiPak == null) {
-                                frameInput = network?.advance(inputMask) ?: NesInputs(inputMask, 0)
-                                core.run()
+                                if (network != null) {
+                                    network.tick(inputMask)
+                                } else {
+                                    frameInput = NesInputs(inputMask, 0)
+                                    core.run()
+                                }
                             } else {
                                 val start = System.nanoTime()
                                 val previousCheckpoint = multiPak.lastCheckpoint
@@ -290,7 +309,7 @@ class FceummSession(
                                 output.onLanFrame(network.waitNs, network.delayFrames)
                             }
                             val frameDone = System.nanoTime()
-                            deadline += frameNanos
+                            deadline += frameNanos + (network?.syncNanos ?: 0L)
                             val remaining = deadline - frameDone
                             if (remaining > 0) {
                                 Thread.sleep(remaining / 1_000_000, (remaining % 1_000_000).toInt())

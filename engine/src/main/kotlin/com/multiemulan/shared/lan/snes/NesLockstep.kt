@@ -4,7 +4,7 @@ import com.multiemulan.shared.Console
 import com.multiemulan.shared.lan.core.*
 
 /** Wire protocol version shared by every platform. It replaces the app versionCode in the identity exchange. */
-const val LAN_PROTOCOL = 1
+const val LAN_PROTOCOL = 2
 
 data class LanIdentity(
     val appVersion: Int,
