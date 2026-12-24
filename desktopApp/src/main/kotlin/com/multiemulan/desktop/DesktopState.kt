@@ -16,7 +16,14 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
 import com.multiemulan.shared.Console
 import com.multiemulan.shared.NesButton
+import com.multiemulan.shared.lan.core.LanPeerDisconnected
+import com.multiemulan.shared.lan.core.LanProtocolException
+import com.multiemulan.shared.lan.snes.NesLockstep
 import java.io.File
+import java.net.ConnectException
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
@@ -34,6 +41,14 @@ private val KEYS = mapOf(
     Key.ShiftLeft to NesButton.SELECT, Key.ShiftRight to NesButton.SELECT,
     Key.Tab to NesButton.SELECT, Key.Backspace to NesButton.SELECT,
 )
+
+private fun networkMessage(failure: Throwable): String = when (failure) {
+    is LanPeerDisconnected, is LanProtocolException -> failure.message.orEmpty()
+    is SocketTimeoutException -> "El otro equipo no respondió. Comprueba la IP y que ambos estén en la misma red."
+    is ConnectException -> "No se pudo conectar. Comprueba la IP y que el anfitrión ya haya creado la sala."
+    is UnknownHostException -> "La dirección no es válida."
+    else -> "Error: ${failure.message ?: failure.javaClass.simpleName}"
+}
 
 class DesktopState {
     val windowState = WindowState(size = DpSize(1100.dp, 720.dp))
@@ -56,7 +71,13 @@ class DesktopState {
     var menuOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
 
+    var menuGame by mutableStateOf<LibraryGame?>(null)
+    var lanAddress by mutableStateOf(DesktopSettings.get("lanAddress"))
+    var lanStatus by mutableStateOf<String?>(null)
+
     @Volatile private var session: DesktopSession? = null
+    @Volatile private var pendingSocket: DesktopSocket? = null
+    @Volatile private var pendingServer: ServerSocket? = null
     private val pressed = ConcurrentHashMap.newKeySet<NesButton>()
 
     init {
@@ -140,7 +161,10 @@ class DesktopState {
         }
     }
 
-    fun open(game: LibraryGame) = launch(game.file, game.console, copy = false)
+    fun open(game: LibraryGame) {
+        menuGame = null
+        launch(game.file, game.console, copy = false)
+    }
 
     /** A ROM picked with "Archivo": it is copied into the library first, like on Android. */
     fun openExternal(rom: File) {
@@ -164,26 +188,100 @@ class DesktopState {
             try {
                 val core = DesktopCores.ensure(console) { status = it }
                 val rom = if (copy) DesktopLibrary.keep(source).file.also { refreshLibrary() } else source
-                lateinit var next: DesktopSession
-                next = DesktopSession(console, core, rom, { frame = it }, { status = it }) { failure ->
-                    if (session === next) {
-                        session = null
-                        playing = false
-                        menuOpen = false
-                        frame = null
-                        status = failure?.let { "Error: ${it.message ?: it.javaClass.simpleName}" }
-                    }
-                }
-                session = next
-                playingConsole = console
-                next.setButtons(pressed.toSet())
-                playing = true
-                next.start()
+                begin(rom, console, core, null)
             } catch (error: Exception) {
                 status = "Error: ${error.message ?: error.javaClass.simpleName}"
             } finally {
                 busy = false
             }
+        }
+    }
+
+    private fun begin(rom: File, console: Console, core: File, lockstep: NesLockstep?) {
+        lateinit var next: DesktopSession
+        next = DesktopSession(console, core, rom, lockstep, { frame = it }, { status = it }) { failure ->
+            if (session === next) {
+                session = null
+                playing = false
+                menuOpen = false
+                frame = null
+                status = failure?.let { networkMessage(it) }
+            }
+        }
+        session = next
+        playingConsole = console
+        next.setButtons(pressed.toSet())
+        playing = true
+        status = null
+        next.start()
+    }
+
+    /** NES and SNES by IP. The host listens on the LAN port and is P1; the guest connects and is P2. */
+    fun startLan(game: LibraryGame, isHost: Boolean, address: String) {
+        if (root == null) {
+            status = "Configura tu carpeta primero."
+            return
+        }
+        if (game.console == Console.GBA) {
+            status = "GBA por red todavía no está disponible en PC."
+            return
+        }
+        if (!isHost && !validIp(address)) {
+            status = "Escribe la IP del anfitrión, por ejemplo 192.168.1.20."
+            return
+        }
+        stop()
+        cancelLan()
+        menuGame = null
+        busy = true
+        status = null
+        lanStatus = if (isHost) "Creando sala…" else "Conectando con $address…"
+        if (!isHost) DesktopSettings.set("lanAddress", address)
+        val socket = DesktopSocket()
+        pendingSocket = socket
+        thread(name = "LAN connect", isDaemon = true) {
+            try {
+                val core = DesktopCores.ensure(game.console) { lanStatus = it }
+                if (isHost) {
+                    val listener = openRoomServer()
+                    pendingServer = listener
+                    lanStatus = "${game.console.label} · IP del anfitrión: ${lanAddresses().ifBlank { "sin IPv4 local" }} " +
+                        "· Esperando jugador 2…"
+                    listener.use { socket.accept(it) }
+                    pendingServer = null
+                } else {
+                    socket.connect(address)
+                }
+                if (pendingSocket !== socket) {
+                    socket.close()
+                    return@thread
+                }
+                begin(game.file, game.console, core, NesLockstep(socket, isHost))
+            } catch (failure: Exception) {
+                socket.close()
+                runCatching { pendingServer?.close() }
+                if (pendingSocket === socket) status = networkMessage(failure)
+            } finally {
+                if (pendingSocket === socket) {
+                    pendingSocket = null
+                    pendingServer = null
+                    lanStatus = null
+                    busy = false
+                }
+            }
+        }
+    }
+
+    fun cancelLan() {
+        val socket = pendingSocket
+        val server = pendingServer
+        pendingSocket = null
+        pendingServer = null
+        runCatching { server?.close() }
+        socket?.close()
+        if (lanStatus != null) {
+            lanStatus = null
+            busy = false
         }
     }
 

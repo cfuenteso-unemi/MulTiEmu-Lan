@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,6 +37,8 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.multiemulan.shared.Console
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -131,19 +134,57 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
                             runCatching { DesktopCovers.load(game, state.downloadArt) }.getOrNull()
                         }
                     }
-                    LibraryCard(theme, game, cover, ready) { state.open(game) }
+                    LibraryCard(theme, game, cover, ready) { state.menuGame = game }
                 }
             }
             state.status?.let { Text(it, Modifier.align(Alignment.CenterHorizontally).padding(4.dp), color = Ink, style = theme.label) }
             HomeDock(theme, listOf(
-                DockItem("Salas", "♟", enabled = false) {},
+                DockItem("Salas", "♟") { state.status = "Toca un juego y elige Crear sala o Unirse a la sala." },
                 DockItem("Carpeta", "▤") { pickFolder(state) },
                 DockItem("Archivo", "◎", ready && state.root != null) { chooseRom(window)?.let { state.openExternal(it) } },
                 DockItem("Ajustes", "⚙") { state.settingsOpen = true },
             ))
         }
         if (state.settingsOpen) SettingsDialog(state, theme)
+        state.menuGame?.let { GameMenuDialog(state, theme, it) }
+        state.lanStatus?.let { LanStatusDialog(state, theme, it) }
     }
+}
+
+@Composable
+private fun GameMenuDialog(state: DesktopState, theme: ConsoleThemeSpec, game: LibraryGame) {
+    AlertDialog(
+        shape = theme.shape, containerColor = theme.surface,
+        onDismissRequest = { state.menuGame = null },
+        title = { Text(game.file.nameWithoutExtension, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
+                PanelAction(theme, "Jugar local") { state.open(game) }
+                if (game.console == Console.GBA) {
+                    Text("GBA por red todavía no está disponible en PC.", style = theme.label)
+                } else {
+                    PanelAction(theme, "Crear sala (anfitrión · P1)") { state.startLan(game, true, "") }
+                    OutlinedTextField(
+                        value = state.lanAddress, onValueChange = { state.lanAddress = it },
+                        singleLine = true, label = { Text("IP del anfitrión") }, modifier = Modifier.fillMaxWidth(),
+                    )
+                    PanelAction(theme, "Unirse a la sala (invitado · P2)") { state.startLan(game, false, state.lanAddress.trim()) }
+                }
+            }
+        },
+        confirmButton = { TextButton({ state.menuGame = null }) { Text("Cerrar") } },
+    )
+}
+
+@Composable
+private fun LanStatusDialog(state: DesktopState, theme: ConsoleThemeSpec, text: String) {
+    AlertDialog(
+        shape = theme.shape, containerColor = theme.surface,
+        onDismissRequest = {},
+        title = { Text("Sala") },
+        text = { Text(text, style = theme.label) },
+        confirmButton = { TextButton({ state.cancelLan() }) { Text("Cancelar") } },
+    )
 }
 
 @Composable

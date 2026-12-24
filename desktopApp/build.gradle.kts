@@ -17,6 +17,29 @@ kotlin {
     }
 }
 
+val generateAppVersion by tasks.registering {
+    val source = rootProject.file("app/build.gradle.kts")
+    val output = layout.buildDirectory.dir("generated/appversion")
+    inputs.file(source)
+    outputs.dir(output)
+    doLast {
+        val text = source.readText()
+        val code = Regex("""versionCode\s*=?\s*(\d+)""").find(text)?.groupValues?.get(1)
+            ?: error("No se encontró versionCode en app/build.gradle.kts")
+        val name = Regex("""versionName\s*=?\s*"([^"]+)"""").find(text)?.groupValues?.get(1) ?: "?"
+        val dir = output.get().asFile.apply { mkdirs() }
+        File(dir, "appversion.properties").writeText("versionCode=$code\nversionName=$name\n")
+    }
+}
+
+sourceSets.main {
+    resources.srcDir(layout.buildDirectory.dir("generated/appversion"))
+}
+
+tasks.processResources {
+    dependsOn(generateAppVersion)
+}
+
 dependencies {
     implementation(project(":engine"))
     implementation(libs.libretro.kmp)
