@@ -168,7 +168,7 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
 private fun GameMenuDialog(state: DesktopState, theme: ConsoleThemeSpec, game: LibraryGame) {
     AlertDialog(
         shape = theme.shape, containerColor = theme.surface,
-        onDismissRequest = { state.menuGame = null },
+        onDismissRequest = { state.closeMenu() },
         title = { Text(game.file.nameWithoutExtension, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
@@ -182,10 +182,18 @@ private fun GameMenuDialog(state: DesktopState, theme: ConsoleThemeSpec, game: L
                         singleLine = true, label = { Text("IP del anfitrión") }, modifier = Modifier.fillMaxWidth(),
                     )
                     PanelAction(theme, "Unirse a la sala (invitado · P2)") { state.startLan(game, false, state.lanAddress.trim()) }
+                    PanelAction(theme, if (state.browsing) "Buscando salas… (toca para repetir)" else "Buscar salas en la red") {
+                        state.browseRooms(game)
+                    }
+                    state.rooms.filter { it.console == null || it.console == game.console }.forEach { room ->
+                        PanelAction(theme, "${room.name} · ${room.game.ifBlank { "?" }} · ${room.address}") {
+                            state.startLan(game, false, room.address)
+                        }
+                    }
                 }
             }
         },
-        confirmButton = { TextButton({ state.menuGame = null }) { Text("Cerrar") } },
+        confirmButton = { TextButton({ state.closeMenu() }) { Text("Cerrar") } },
     )
 }
 

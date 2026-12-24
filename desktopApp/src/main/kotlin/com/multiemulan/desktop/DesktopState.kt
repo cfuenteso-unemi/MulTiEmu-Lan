@@ -74,10 +74,14 @@ class DesktopState {
     var menuGame by mutableStateOf<LibraryGame?>(null)
     var lanAddress by mutableStateOf(DesktopInstance.guestIp ?: DesktopSettings.get("lanAddress"))
     var lanStatus by mutableStateOf<String?>(null)
+    var rooms by mutableStateOf(emptyList<DesktopRoom>())
+    var browsing by mutableStateOf(false)
 
     @Volatile private var session: DesktopSession? = null
     @Volatile private var pendingSocket: DesktopSocket? = null
     @Volatile private var pendingServer: ServerSocket? = null
+    @Volatile private var discovery: DesktopDiscovery? = null
+    @Volatile private var advertiser: DesktopDiscovery? = null
     private val pressed = ConcurrentHashMap.newKeySet<NesButton>()
 
     init {
@@ -181,7 +185,7 @@ class DesktopState {
     }
 
     fun open(game: LibraryGame) {
-        menuGame = null
+        closeMenu()
         launch(game.file, game.console, copy = false)
     }
 
@@ -251,7 +255,7 @@ class DesktopState {
         }
         stop()
         cancelLan()
-        menuGame = null
+        closeMenu()
         busy = true
         status = null
         lanStatus = if (isHost) "Creando sala…" else "Conectando con $address…"
@@ -264,10 +268,17 @@ class DesktopState {
                 if (isHost) {
                     val listener = openRoomServer()
                     pendingServer = listener
+                    val announce = DesktopDiscovery()
+                    advertiser = announce
+                    thread(name = "mDNS advertise", isDaemon = true) {
+                        runCatching { announce.advertise(game.console, game.file.nameWithoutExtension) }
+                    }
                     lanStatus = "${game.console.label} · IP del anfitrión: ${lanAddresses().ifBlank { "sin IPv4 local" }} " +
                         "· Esperando jugador 2…"
                     listener.use { socket.accept(it) }
                     pendingServer = null
+                    advertiser?.close()
+                    advertiser = null
                 } else {
                     socket.connect(address)
                 }
@@ -291,6 +302,32 @@ class DesktopState {
         }
     }
 
+    fun browseRooms(game: LibraryGame) {
+        stopBrowsing()
+        browsing = true
+        val search = DesktopDiscovery()
+        discovery = search
+        thread(name = "mDNS browse", isDaemon = true) {
+            try {
+                search.browse(game.console) { found -> if (discovery === search) rooms = found }
+            } catch (failure: Exception) {
+                if (discovery === search) status = "No se pudieron buscar salas: ${failure.message ?: failure.javaClass.simpleName}. Usa la IP."
+            }
+        }
+    }
+
+    fun stopBrowsing() {
+        discovery?.close()
+        discovery = null
+        browsing = false
+        rooms = emptyList()
+    }
+
+    fun closeMenu() {
+        menuGame = null
+        stopBrowsing()
+    }
+
     fun cancelLan() {
         val socket = pendingSocket
         val server = pendingServer
@@ -298,6 +335,8 @@ class DesktopState {
         pendingServer = null
         runCatching { server?.close() }
         socket?.close()
+        advertiser?.close()
+        advertiser = null
         if (lanStatus != null) {
             lanStatus = null
             busy = false
