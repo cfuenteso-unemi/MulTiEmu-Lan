@@ -233,7 +233,7 @@ class RollbackPipeline(
 
         delayFrames = lead
         val difference = lead - peerLead
-        syncNanos = if (difference >= 2) frameNs * minOf(difference, 4) / 16 else 0L
+        syncNanos = if (difference >= 2) frameNs * minOf(difference, 4) / 128 else 0L
     }
 
     override fun close() {

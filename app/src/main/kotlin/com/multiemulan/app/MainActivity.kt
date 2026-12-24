@@ -947,7 +947,7 @@ class MainActivity : ComponentActivity() {
     ) {
         player = if (isHost) 1 else 2
         val output = GameOutput(profiles.getValue(selected.core.console), "${selected.core.console.label} P$player",
-            keepCoreRunning = multiPak != null || radio != null) {}
+            keepCoreRunning = true || radio != null) {}
         val sioRtt = multiPak?.let { "%.1f".format(it.rttNanos / 1e6) }
         fun showGame() {
             AppLog.record("LAN", "Inicio P$player · ${socket.peerEndpoint} · ${selected.name}")
