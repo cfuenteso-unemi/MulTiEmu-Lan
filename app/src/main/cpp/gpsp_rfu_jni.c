@@ -1,5 +1,6 @@
-/* SPDX-License-Identifier: GPL-3.0-only
- * Uses the gpSP libretro core (GPL-2.0-or-later in most files, see its sources).
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Compiled together with the gpSP libretro core (GPL-2.0, mostly "or later"), so the
+ * resulting library is distributed under GPL-2.0-or-later with the corresponding source.
  *
  * gpSP emulates the GBA Wireless Adapter through libretro's netpacket interface,
  * which libretro-kmp does not offer. This file keeps gpSP's libretro frontend and
