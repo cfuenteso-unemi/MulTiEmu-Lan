@@ -116,8 +116,10 @@ class GpspSession(
                 AppLog.record("CORE", "gpSP ${core.systemInfo.libraryVersion} ROM=$romTitle (inalámbrico)")
                 val saves = dataFiles?.names("saves").orEmpty()
                 val loadName = saves.firstOrNull { it == primary } ?: saves.firstOrNull { it == alternate } ?: primary
+                var originalSize = 0
                 dataFiles?.read("saves", loadName)?.let { bytes ->
                     AppLog.record("ROM", "Cargando $loadName (${bytes.size} bytes)")
+                    originalSize = bytes.size
                     check(bytes.isNotEmpty() && bytes.size <= core.memorySize(MemoryType.SAVE_RAM) &&
                         core.writeMemory(MemoryType.SAVE_RAM, bytes)) { "Save incompatible con gpSP." }
                 }
@@ -126,7 +128,10 @@ class GpspSession(
                     val files = dataFiles ?: return
                     val bytes = core.readMemory(MemoryType.SAVE_RAM)?.takeIf { it.isNotEmpty() } ?: return
                     if (lastSaved?.contentEquals(bytes) == true) return
-                    files.replaceSave(primary, bytes)
+                    // gpSP always exposes 128 KB: keep the size of the existing save while the rest is unused.
+                    val keep = if (originalSize in 1 until bytes.size &&
+                        (originalSize until bytes.size).all { bytes[it] == 0xFF.toByte() }) originalSize else bytes.size
+                    files.replaceSave(primary, bytes.copyOf(keep))
                     lastSaved = bytes
                 }
                 core.setControllerPortDevice(0, Device.JOYPAD)

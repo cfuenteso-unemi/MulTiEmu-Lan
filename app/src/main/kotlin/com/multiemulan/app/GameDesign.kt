@@ -96,13 +96,13 @@ internal fun Pill(label: String, click: () -> Unit) {
 @Composable
 internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: List<LibraryGame>,
     lan: Boolean, ready: Boolean, downloading: Boolean, change: (Console?) -> Unit,
-    cores: () -> Unit, download: () -> Unit) {
+    cores: () -> Unit, download: () -> Unit, unionLabel: Boolean = false) {
     var expanded by remember { mutableStateOf(false) }
     val counts = remember(games) { games.groupingBy { it.console }.eachCount() }
     fun count(console: Console?) = if (console == null) games.size else counts[console] ?: 0
     Column(Modifier.fillMaxWidth().padding(horizontal = theme.spacing), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(theme.spacing)) {
-            Text(if (lan) "LAN" else "Local · P1", Modifier.background(theme.surface, theme.shape)
+            Text(if (lan) (if (unionLabel) "Unión" else "LAN") else "Local · P1", Modifier.background(theme.surface, theme.shape)
                 .padding(theme.spacing), style = theme.label)
             Box {
                 TextButton({ expanded = true }, shape = theme.shape) {

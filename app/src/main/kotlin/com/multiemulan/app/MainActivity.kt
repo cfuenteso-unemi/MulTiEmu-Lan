@@ -339,7 +339,7 @@ class MainActivity : ComponentActivity() {
                     val games = libraryGames.filter { filter == null || it.console == filter }
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                         LibraryHeader(theme, filter, libraryGames, lanMenuOpen || showRooms || lanStatus != null || flow.mode == GameMode.LAN, ready, downloading, ::setLibraryFilter,
-                            { showCores = true }, { downloadCovers(games) })
+                            { showCores = true }, { downloadCovers(games) }, unionLabel = wirelessMode)
                         artStatus?.let { Text(it, Modifier.align(Alignment.CenterHorizontally)) }
                         androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
                             columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(116.dp),
@@ -396,7 +396,9 @@ class MainActivity : ComponentActivity() {
                         }
                         val menuGame = flow.menuGame
                         if (ready && reconnectAvailable && flow.mode == GameMode.MENU) {
-                                GlassAction(onClick = ::reconnectLan) { Text("Reconectar") }
+                                GlassAction(onClick = ::reconnectLan) {
+                                Text(if (lanPrefs.getBoolean("wireless", false)) "Reconectar · Unión" else "Reconectar")
+                            }
                         }
                         if (pending != null) {
                             PanelAction(theme, "Desconectar", ::stopLan)
@@ -864,7 +866,7 @@ class MainActivity : ComponentActivity() {
         stopLan()
         stopGame()
         flow = flow.select(previous)
-        wirelessMode = false
+        wirelessMode = lanPrefs.getBoolean("wireless", false)
         startLan(isHost, remote, reconnect = true)
     }
 
@@ -958,7 +960,18 @@ class MainActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         val version = packageManager.getPackageInfo(packageName, 0).versionCode
         if (radio != null) {
-            session = GpspSession(applicationContext, output, { selected.file }, radio,
+            session = GpspSession(applicationContext, output, {
+                if (!reconnect) {
+                    val extension = selected.file.extension
+                    val destination = File(romDir, "last-lan.$extension")
+                    if (selected.file != destination) selected.file.copyAtomicallyTo(destination)
+                    lanPrefs.edit().putBoolean("host", isHost).putString("address", remote)
+                        .putBoolean("wireless", true).putString("game", selected.name)
+                        .putString("lastExtension", extension).apply()
+                    runOnUiThread { reconnectAvailable = true }
+                }
+                selected.file
+            }, radio,
                 dataFiles = ConsoleFiles(applicationContext, tree, Console.GBA),
                 gbaUsesSrm = profiles.getValue(Console.GBA).value("saveFormat") == 1,
                 romTitle = selected.name,
@@ -979,7 +992,7 @@ class MainActivity : ComponentActivity() {
                 val destination = File(romDir, "last-lan.$extension")
                 if (selected.file != destination) selected.file.copyAtomicallyTo(destination)
                 lanPrefs.edit().putBoolean("host", isHost).putString("address", remote)
-                    .putString("game", selected.name).putString("lastExtension", extension).apply()
+                    .putBoolean("wireless", false).putString("game", selected.name).putString("lastExtension", extension).apply()
                 runOnUiThread { reconnectAvailable = true }
             }
             selected.file
