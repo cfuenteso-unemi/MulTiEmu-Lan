@@ -141,6 +141,8 @@ class LanDiscovery(context: Context) {
     private var multicast: WifiManager.MulticastLock? = null
 
     private var probes: ExecutorService? = null
+    private var announcer: RoomBeacon? = null
+    private var scanner: RoomBeacon? = null
 
     fun advertise(console: Console, game: String, probePort: Int? = null, wireless: Boolean = false, onError: (String) -> Unit) {
         stop()
@@ -164,6 +166,12 @@ class LanDiscovery(context: Context) {
         }
         registration = listener
         nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+        // Some routers drop multicast between Wi-Fi clients, so the room is also announced by UDP broadcast.
+        announcer = runCatching {
+            RoomBeacon().also {
+                it.announce(if (wireless) GbaWireless.SERVICE else service(console), info.serviceName, console.name, game, probePort)
+            }
+        }.getOrNull()
     }
 
     fun browse(console: Console, onRooms: (List<LanRoom>) -> Unit, onError: (String) -> Unit, wireless: Boolean = false) {
@@ -204,7 +212,26 @@ class LanDiscovery(context: Context) {
             override fun onStopDiscoveryFailed(type: String, code: Int) = Unit
         }
         discovery = listener
-        nsd.discoverServices(if (wireless) GbaWireless.SERVICE else service(console), NsdManager.PROTOCOL_DNS_SD, listener)
+        val type = if (wireless) GbaWireless.SERVICE else service(console)
+        nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener)
+        scanner = runCatching {
+            RoomBeacon().also { beacon ->
+                beacon.listen(type) { heard -> main.post { if (discovery === listener) mergeBeacons(heard, onRooms) } }
+            }
+        }.getOrNull()
+    }
+
+    private fun mergeBeacons(heard: List<BeaconRoom>, onRooms: (List<LanRoom>) -> Unit) {
+        val prefix = "beacon:"
+        val known = rooms.filterKeys { !it.startsWith(prefix) }.values.map { it.address }.toSet()
+        rooms.keys.removeAll { it.startsWith(prefix) }
+        for (room in heard) {
+            if (room.address in known) continue
+            rooms[prefix + room.address + "|" + room.name] = LanRoom(
+                room.name, room.game, room.address, Console.entries.firstOrNull { it.name == room.console },
+            )
+        }
+        onRooms(rooms.values.toList())
     }
 
     private fun resolveNext(onRooms: (List<LanRoom>) -> Unit, onError: (String) -> Unit) {
@@ -264,6 +291,10 @@ class LanDiscovery(context: Context) {
         multicast = null
         probes?.shutdownNow()
         probes = null
+        announcer?.close()
+        announcer = null
+        scanner?.close()
+        scanner = null
         resolving = null
         rooms.clear()
         queue.clear()
