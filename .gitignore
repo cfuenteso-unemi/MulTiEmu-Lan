@@ -33,3 +33,7 @@ keystore.properties
 *.7z
 
 app/.cxx/
+
+# Parches locales de referencia
+parche-cable-link.ps1
+parche-pitidos.ps1
