@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.multiemulan.shared.Console
 import com.multiemulan.shared.NesButton
 import com.multiemulan.shared.lan.core.LanProtocolException
+import com.multiemulan.shared.lan.snes.LAN_PROTOCOL
 import com.multiemulan.shared.lan.snes.LanIdentity
 import com.multiemulan.shared.lan.snes.LanPipeline
 import com.multiemulan.shared.lan.snes.NesInputs
@@ -112,7 +113,7 @@ class DesktopSession(
         try {
             LibretroCore(core.path, frontend).use { libretro ->
                 lan?.verify(LanIdentity(
-                    DesktopVersion.code, core.sha256(), rom.sha256(), libretro.systemInfo.libraryVersion,
+                    LAN_PROTOCOL, core.sha256(), rom.sha256(), libretro.systemInfo.libraryVersion,
                     "windows-x86_64", console,
                 ))
                 libretro.loadGame(rom.path)

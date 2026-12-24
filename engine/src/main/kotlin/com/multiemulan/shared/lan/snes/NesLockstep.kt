@@ -24,7 +24,9 @@ class NesLockstep(val channel: LanChannel, val isHost: Boolean) {
             identity.coreVersion.encodeToByteArray().copyOf(64) + identity.abi.encodeToByteArray().copyOf(16) +
             identity.console.ordinal.toBytes())
         if (peer.readInt(0) != 0x4e455303) throw LanProtocolException("Protocolo LAN incompatible. Actualiza la app en ambos dispositivos.")
-        if (peer.readInt(4) != identity.appVersion) throw LanProtocolException("La versión del protocolo LAN no coincide. Actualiza la app en ambos dispositivos.")
+        if (peer.readInt(4) != identity.appVersion) {
+            throw LanProtocolException("La versión del protocolo LAN no coincide (aquí ${identity.appVersion}, el otro ${peer.readInt(4)}). Actualiza la app en ambos dispositivos.")
+        }
         if (peer.readInt(152) != identity.console.ordinal) throw LanProtocolException("La consola no coincide.")
         val sameAbi = peer.copyOfRange(136, 152).contentEquals(identity.abi.encodeToByteArray().copyOf(16))
         val sameVersion = peer.copyOfRange(72, 136).contentEquals(identity.coreVersion.encodeToByteArray().copyOf(64))
