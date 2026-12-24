@@ -24,6 +24,8 @@ MulTiEmu-Lan es un proyecto personal y no comercial, con código fuente público
 
 ## Estado actual
 
+- **Módulos**: `:engine` (JVM puro, mismos paquetes `com.multiemulan.shared`) contiene el protocolo LAN de NES/SNES, `GbaWireless`, `GpspRfu`, el catálogo de cores y las interfaces de sesión. `:shared` conserva lo que depende de Android. Es la base de la versión de PC. En `:engine` no se usa `internal`, porque `:shared` lo consume.
+
 - **Protocolo LAN**: `LAN_PROTOCOL` (`NesLockstep.kt`, commonMain) sustituye al `versionCode` en el intercambio de identidad para poder jugar entre plataformas. Súbelo cuando cambie el formato de red o la simulación. El hash del core solo se exige igual si ambos lados tienen la misma ABI; la versión del core siempre.
 
 - **GBA inalámbrico (gpSP, experimental, sin probar)**. Puente nativo `gpsp_rfu_jni.c` que compila gpSP (`-PgpspSource`) como `libmultiemu_gpsp_rfu.so` y atiende la interfaz netpacket de libretro, que libretro-kmp no ofrece. Emula el Conector inalámbrico de GBA para la sala Unión; el cable sigue en mGBA. Sesión `GpspSession` + `GbaWireless`, botón «Unión» en el dock (solo con ROM GBA) y servicio `_multiemu-gba-rfu._tcp`; probado en dos teléfonos; admite «Reconectar · Unión»; sin pausa ni estados guardados (romperían el enlace). gpSP es GPLv2 o posterior en la mayoría de archivos, pero `libretro.c` y otros no traen cabecera: compatibilidad con GPLv3 sin confirmar, solo uso personal y sin release. `gpsp_rfu_jni.c` es GPL-2.0-or-later porque se compila junto con gpSP en una sola biblioteca.

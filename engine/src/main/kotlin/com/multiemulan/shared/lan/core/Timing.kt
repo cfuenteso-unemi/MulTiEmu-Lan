@@ -2,7 +2,7 @@ package com.multiemulan.shared.lan.core
 
 import kotlin.math.abs
 
-internal class Timing {
+class Timing {
     @Volatile var rtt = -1L
         private set
     @Volatile var jitter = 0L

@@ -5,7 +5,7 @@ package com.multiemulan.shared.lan.gba
  * The library must be loaded with System.loadLibrary before any call.
  * gpSP only runs on the core thread; push and take are made for the network threads.
  */
-internal object GpspRfu {
+object GpspRfu {
     external fun abiVersion(): Int
     external fun state(): Int
     external fun begin(clientId: Int): Boolean

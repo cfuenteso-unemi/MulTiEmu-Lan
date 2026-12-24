@@ -16,6 +16,7 @@ kotlin {
             implementation(libs.junit)
         }
         androidMain.dependencies {
+            api(project(":engine"))
             implementation(libs.libretro.kmp)
         }
     }

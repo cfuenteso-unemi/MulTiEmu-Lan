@@ -17,7 +17,7 @@ data class LanIdentity(
 
 data class NesInputs(val player1: Int, val player2: Int)
 
-class NesLockstep(internal val channel: LanChannel, val isHost: Boolean) {
+class NesLockstep(val channel: LanChannel, val isHost: Boolean) {
     fun verify(identity: LanIdentity) {
         require(identity.core.size == 32 && identity.rom.size == 32)
         val peer = exchange(0x4e455303.toBytes() + identity.appVersion.toBytes() + identity.core + identity.rom +

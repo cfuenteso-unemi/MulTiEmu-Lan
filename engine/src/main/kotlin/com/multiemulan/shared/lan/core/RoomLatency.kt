@@ -12,10 +12,10 @@ import kotlin.concurrent.thread
 private const val REQUEST = 0x4d455051
 private const val RESPONSE = 0x4d455052
 private const val SIZE = 12
-internal const val PING_COUNT = 5
+const val PING_COUNT = 5
 
 /** Dedicated discovery endpoint. Probes never enter the gameplay accept queue. */
-internal class RoomEcho : AutoCloseable {
+class RoomEcho : AutoCloseable {
     private val socket = DatagramSocket()
     val port get() = socket.localPort
 
@@ -44,7 +44,7 @@ internal class RoomEcho : AutoCloseable {
     override fun close() = socket.close()
 }
 
-internal fun measureRoomRtt(address: InetAddress, port: Int): Double? {
+fun measureRoomRtt(address: InetAddress, port: Int): Double? {
     val samples = mutableListOf<Long>()
     DatagramSocket().use { socket ->
         socket.connect(address, port)

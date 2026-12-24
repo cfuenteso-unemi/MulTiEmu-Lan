@@ -39,8 +39,6 @@ data class LanRoom(
     val measuring: Boolean = false,
 )
 
-class LanPeerDisconnected(cause: IOException? = null) : IOException("El otro jugador se desconectó.", cause)
-
 class LanSocket(context: Context? = null) : LanChannel {
     private val wifi = context?.applicationContext?.getSystemService(WifiManager::class.java)
     private var sessionLock: WifiManager.WifiLock? = null
