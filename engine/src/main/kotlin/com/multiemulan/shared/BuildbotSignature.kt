@@ -10,7 +10,7 @@ import java.security.spec.X509EncodedKeySpec
 
 // Production Android keys and sidecar format from Libretro RetroArch core_signing_keys.h
 // and tools/core_sign.py. The upstream test key is deliberately excluded.
-internal object BuildbotSignature {
+object BuildbotSignature {
     private val keys = listOf(
         "04f534748b009c942ec76a9ada57866b03c4768aaabeb6c29de039bd12c4405c1564454a94b2fbe94fe8ae48606a629961360508d0b87b37e8c7d3343c6ea15e2b",
         "0495f969445ab4ec4fb6b10ccc18ae3184f93c9a2567a5c0fb795cebff642cb7ee6ed8a586d19299878e7bfbb5d9c085d938bf0cd62a6ec96e1b5eb758a518ce04",
