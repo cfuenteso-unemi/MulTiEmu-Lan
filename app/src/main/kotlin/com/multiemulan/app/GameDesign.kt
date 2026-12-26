@@ -17,6 +17,14 @@ import com.multiemulan.shared.Console
 import com.multiemulan.shared.NesButton
 import com.multiemulan.shared.NesButton.*
 import com.multiemulan.shared.NesButton.R
+import com.multiemulan.ui.ConsoleTabs
+import com.multiemulan.ui.DockItem
+import com.multiemulan.ui.GameTile
+import com.multiemulan.ui.HomeTopBar
+import com.multiemulan.ui.UiConsole
+import com.multiemulan.ui.UiGame
+import com.multiemulan.ui.UiSound
+import com.multiemulan.ui.WiiDock
 
 // Colors and basic components come from the shared :ui module. These forwards keep the existing call sites unchanged.
 internal val Blue = com.multiemulan.ui.Blue
@@ -64,69 +72,39 @@ internal val keyButtons = mapOf(
 internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: List<LibraryGame>,
     lan: Boolean, ready: Boolean, downloading: Boolean, change: (Console?) -> Unit,
     cores: () -> Unit, download: () -> Unit, unionLabel: Boolean = false) {
-    var expanded by remember { mutableStateOf(false) }
-    val counts = remember(games) { games.groupingBy { it.console }.eachCount() }
-    fun count(console: Console?) = if (console == null) games.size else counts[console] ?: 0
-    Column(Modifier.fillMaxWidth().padding(horizontal = theme.spacing), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(theme.spacing)) {
-            Text(if (lan) (if (unionLabel) "Unión" else "LAN") else "Local · P1", Modifier.background(theme.surface, theme.shape)
-                .padding(theme.spacing), style = theme.label)
-            Box {
-                TextButton({ expanded = true }, shape = theme.shape) {
-                    Text("${filter?.label ?: "Todas"} · ${count(filter)} ▾")
-                }
-                DropdownMenu(expanded, { expanded = false }) {
-                    listOf(null, Console.GBA, Console.SNES, Console.NES).forEach { console ->
-                        DropdownMenuItem(text = { Text("${console?.label ?: "Todas"} · ${count(console)}") }, onClick = {
-                            expanded = false
-                            com.multiemulan.ui.UiSounds.move()
-                            change(console)
-                        })
-                    }
-                }
+    val counts = remember(games) {
+        mapOf<UiConsole?, Int>(null to games.size) + games.groupingBy { it.console.toUi() }.eachCount()
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = theme.spacing)) {
+        HomeTopBar(theme, if (lan) (if (unionLabel) "Unión" else "LAN") else "Local · P1") {
+            GlassAction(download, enabled = !downloading && (counts[filter?.toUi()] ?: 0) > 0) {
+                Text(if (downloading) "Descargando…" else "Portadas")
             }
+            GlassAction(cores, enabled = ready) { Text("Cores") }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(theme.spacing)) {
-            FilledTonalButton(download, enabled = !downloading && count(filter) > 0, shape = theme.shape) {
-                Text(if (downloading) "Descargando…" else "Descargar portadas", style = theme.label)
-            }
-            FilledTonalButton(cores, enabled = ready, shape = theme.shape) { Text("Cores", style = theme.label) }
-        }
+        ConsoleTabs(theme, filter?.toUi(), counts) { change(it.toConsole()) }
     }
 }
 
 @Composable
-internal fun LibraryCard(theme: ConsoleThemeSpec, game: LibraryGame, cover: ImageBitmap?, ready: Boolean, play: () -> Unit) {
-    val shape = theme.shape
-    Column(Modifier.fillMaxWidth().aspectRatio(1f).padding(4.dp).shadow(3.dp, shape)
-        .clip(shape).background(theme.surface)
-        .clickable(enabled = ready, onClick = { com.multiemulan.ui.UiSounds.play(com.multiemulan.ui.UiSound.Start); play() }).padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            if (cover != null) Image(cover, null, Modifier.fillMaxSize())
-            else Text(game.console.label, color = theme.accent, style = theme.label)
-        }
-        Text(game.name, color = Ink, style = theme.label, minLines = 2, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
-    }
-}
+internal fun LibraryCard(theme: ConsoleThemeSpec, game: LibraryGame, cover: ImageBitmap?, ready: Boolean, play: () -> Unit) =
+    GameTile(theme, UiGame(game.name, game.console.toUi()), cover, ready, UiSound.Start, play)
 
 @Composable
 internal fun HomeDock(theme: ConsoleThemeSpec, ready: Boolean, lan: () -> Unit, pick: () -> Unit, ip: () -> Unit, settings: () -> Unit,
     union: (() -> Unit)? = null) {
-    Box(Modifier.fillMaxWidth().padding(4.dp), contentAlignment = Alignment.Center) {
-        Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(theme.shape)
-            .background(theme.surface.copy(alpha = .82f)).border(1.dp, theme.accent.copy(alpha = .35f), theme.shape)) {
-            (listOf(Triple("Salas", "♟", lan)) + listOfNotNull(union?.let { Triple("Unión", "✦", it) }) + listOf(Triple("ROMs", "▤", pick),
-                Triple("Red / IP", "◎", ip), Triple("Ajustes", "⚙", settings))).forEach { (label, icon, action) ->
-                Column(Modifier.weight(1f).clickable(enabled = ready, onClick = { com.multiemulan.ui.UiSounds.play(com.multiemulan.ui.UiSound.Open); action() }).padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(icon, color = theme.accent, fontSize = 22.sp)
-                    Text(label, color = Ink, style = theme.label)
-                }
-            }
-        }
-    }
+    WiiDock(theme, listOfNotNull(
+        DockItem("Salas", "♟", ready, action = lan),
+        union?.let { DockItem("Unión", "✦", ready, action = it) },
+        DockItem("ROMs", "▤", ready, action = pick),
+        DockItem("Red / IP", "◎", ready, action = ip),
+        DockItem("Ajustes", "⚙", ready, action = settings),
+    ), maxWidth = 420.dp)
 }
+
+internal fun Console.toUi() = UiConsole.valueOf(name)
+
+internal fun UiConsole?.toConsole(): Console? = this?.let { Console.valueOf(it.name) }
 
 @Composable
 internal fun Controller(console: Console, size: Float, send: (NesButton,Boolean)->Unit) {
