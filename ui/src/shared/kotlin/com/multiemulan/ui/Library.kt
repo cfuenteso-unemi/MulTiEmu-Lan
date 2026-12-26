@@ -74,6 +74,7 @@ object LibraryUi {
     var query by mutableStateOf("")
     var sort by mutableStateOf(LibrarySort.Name)
     var favoritesOnly by mutableStateOf(false)
+    var filtersOpen by mutableStateOf(false)
     var meta = LibraryMeta({ null }, { _, _ -> })
 }
 

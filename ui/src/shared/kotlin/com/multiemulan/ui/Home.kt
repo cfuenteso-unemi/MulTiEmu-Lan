@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,9 +67,30 @@ private fun clockText(): String {
     return String.format(java.util.Locale.ROOT, "%02d:%02d", now.hour, now.minute)
 }
 
-/** Top bar of the home screen: mode on the left, the apps' actions and the clock on the right. */
+/** Phone-style status of the device, set by each app. */
+object UiStatus {
+    /** Battery level 0..100, or null when there is no battery or the app does not read it. */
+    var battery by mutableStateOf<Int?>(null)
+}
+
 @Composable
-fun HomeTopBar(theme: ConsoleThemeSpec, mode: String, actions: @Composable RowScope.() -> Unit = {}) {
+private fun BatteryMeter(level: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text("$level %", color = Ink, fontSize = 12.sp, maxLines = 1)
+        Box(Modifier.size(width = 22.dp, height = 11.dp).border(1.5.dp, Ink, RoundedCornerShape(3.dp)).padding(1.5.dp)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(level.coerceIn(0, 100) / 100f)
+                .background(if (level <= 20) Color(0xFFE53935) else Ink, RoundedCornerShape(1.dp)))
+        }
+    }
+}
+
+/**
+ * Top bar of the home screen: player, mode and the active filter on the left; battery and clock on the right.
+ * The filter chip opens and closes the panel with the console tabs and the search.
+ */
+@Composable
+fun HomeTopBar(theme: ConsoleThemeSpec, mode: String, filterLabel: String, filtersOpen: Boolean,
+    onToggleFilters: () -> Unit, avatar: String = "P1") {
     var time by remember { mutableStateOf(clockText()) }
     LaunchedEffect(Unit) {
         var last = 0L
@@ -79,11 +103,27 @@ fun HomeTopBar(theme: ConsoleThemeSpec, mode: String, actions: @Composable RowSc
             }
         }
     }
+    var focused by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(theme.spacing)) {
-        Text(mode, Modifier.background(theme.surface, theme.shape).padding(theme.spacing), color = Ink, style = theme.label)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(40.dp).clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(Color.White, theme.surface)))
+            .border(2.dp, theme.accent.copy(alpha = .6f), CircleShape), contentAlignment = Alignment.Center) {
+            Text(avatar, color = theme.accent, style = theme.label)
+        }
+        Text(mode, Modifier.background(theme.surface, theme.shape).padding(horizontal = 10.dp, vertical = 6.dp),
+            color = Ink, style = theme.label, maxLines = 1)
+        Text("$filterLabel ${if (filtersOpen) "▴" else "▾"}", Modifier.weight(1f, fill = false)
+            .onFocusChanged { focused = it.isFocused }.clip(theme.shape)
+            .background(if (filtersOpen) theme.accent else theme.surface.copy(alpha = .85f))
+            .border(if (focused) 3.dp else 1.dp, if (focused) Cyan else theme.accent.copy(alpha = .35f), theme.shape)
+            .clickable {
+                UiSounds.move()
+                onToggleFilters()
+            }.padding(horizontal = 12.dp, vertical = 8.dp),
+            color = if (filtersOpen) Color.White else Ink, style = theme.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.weight(1f))
-        actions()
+        UiStatus.battery?.let { BatteryMeter(it) }
         Text(time, color = Ink, style = theme.label)
     }
 }
@@ -157,23 +197,43 @@ fun GameTile(theme: ConsoleThemeSpec, game: UiGame, cover: ImageBitmap?, enabled
     }
 }
 
-/** Bottom dock of the home screen. The focused item is highlighted. */
+@Composable
+private fun DockButton(theme: ConsoleThemeSpec, item: DockItem, showLabel: Boolean, onActive: (Boolean) -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val active = focused || hovered
+    LaunchedEffect(active) { onActive(active) }
+    val scale by animateFloatAsState(if (active && !UiPrefs.reduceMotion) 1.14f else 1f, label = "Dock")
+    val glass = Brush.verticalGradient(listOf(Color.White.copy(alpha = .98f), Color.White.copy(alpha = .75f)))
+    val rim = Brush.verticalGradient(listOf(Color.White, theme.accent.copy(alpha = .4f)))
+    Column(Modifier.alpha(if (item.enabled) 1f else .45f), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(52.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .shadow(if (active) 10.dp else 3.dp, CircleShape)
+            .clip(CircleShape).background(glass)
+            .then(if (active) Modifier.border(4.dp, Cyan, CircleShape) else Modifier.border(2.dp, rim, CircleShape))
+            .onFocusChanged { focused = it.isFocused }
+            .hoverable(source)
+            .clickable(enabled = item.enabled, onClick = {
+                UiSounds.play(item.sound)
+                item.action()
+            }), contentAlignment = Alignment.Center) {
+            Text(item.icon, color = theme.accent, fontSize = 22.sp)
+        }
+        Text(item.label, Modifier.alpha(if (showLabel) 1f else 0f), color = Ink, style = theme.label, maxLines = 1)
+    }
+}
+
+/** Dock of loose round buttons. Only the name of the focused one shows; with nothing focused (touch) all names show. */
 @Composable
 fun WiiDock(theme: ConsoleThemeSpec, items: List<DockItem>, maxWidth: Dp = 840.dp) {
+    var active by remember { mutableStateOf(-1) }
     Box(Modifier.fillMaxWidth().padding(4.dp), contentAlignment = Alignment.Center) {
-        Row(Modifier.widthIn(max = maxWidth).fillMaxWidth().clip(theme.shape)
-            .background(theme.surface.copy(alpha = .82f)).border(1.dp, theme.accent.copy(alpha = .35f), theme.shape)) {
-            items.forEach { item ->
-                var focused by remember { mutableStateOf(false) }
-                Column(Modifier.weight(1f).onFocusChanged { focused = it.isFocused }
-                    .background(if (focused) theme.accent.copy(alpha = .18f) else Color.Transparent)
-                    .clickable(enabled = item.enabled, onClick = {
-                        UiSounds.play(item.sound)
-                        item.action()
-                    }).alpha(if (item.enabled) 1f else .45f).padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(item.icon, color = theme.accent, fontSize = 22.sp)
-                    Text(item.label, color = Ink, style = theme.label, maxLines = 1)
+        Row(Modifier.widthIn(max = maxWidth), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
+            items.forEachIndexed { index, item ->
+                DockButton(theme, item, active < 0 || active == index) { on ->
+                    if (on) active = index else if (active == index) active = -1
                 }
             }
         }

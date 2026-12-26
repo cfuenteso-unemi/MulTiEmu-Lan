@@ -1,6 +1,8 @@
 package com.multiemulan.desktop
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
@@ -49,15 +52,20 @@ internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: Lis
     val counts = remember(games) {
         mapOf<UiConsole?, Int>(null to games.size) + games.groupingBy { it.console.toUi() }.eachCount()
     }
+    val label = "${filter?.label ?: "Todas"} · ${counts[filter?.toUi()] ?: 0}" +
+        (if (LibraryUi.query.isNotBlank()) " · búsqueda" else "") + (if (LibraryUi.favoritesOnly) " · ★" else "")
     Column(Modifier.fillMaxWidth().padding(horizontal = theme.spacing)) {
-        HomeTopBar(theme, "Local · P1") {
-            GlassAction(download, enabled = !downloading && (counts[filter?.toUi()] ?: 0) > 0) {
-                Text(if (downloading) "Descargando…" else "Portadas")
-            }
+        HomeTopBar(theme, "Local", label, LibraryUi.filtersOpen, { LibraryUi.filtersOpen = !LibraryUi.filtersOpen })
+        if (LibraryUi.filtersOpen) {
+            ConsoleTabs(theme, filter?.toUi(), counts) { change(it.toConsole()) }
+            LibraryTools(theme)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                GlassAction(download, enabled = !downloading && (counts[filter?.toUi()] ?: 0) > 0) {
+                    Text(if (downloading) "Descargando…" else "Descargar portadas")
+                }
             GlassAction(folder) { Text("Carpeta") }
+            }
         }
-        ConsoleTabs(theme, filter?.toUi(), counts) { change(it.toConsole()) }
-        LibraryTools(theme)
     }
 }
 

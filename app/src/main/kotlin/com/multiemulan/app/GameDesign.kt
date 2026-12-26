@@ -77,15 +77,20 @@ internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: Lis
     val counts = remember(games) {
         mapOf<UiConsole?, Int>(null to games.size) + games.groupingBy { it.console.toUi() }.eachCount()
     }
+    val label = "${filter?.label ?: "Todas"} · ${counts[filter?.toUi()] ?: 0}" +
+        (if (LibraryUi.query.isNotBlank()) " · búsqueda" else "") + (if (LibraryUi.favoritesOnly) " · ★" else "")
     Column(Modifier.fillMaxWidth().padding(horizontal = theme.spacing)) {
-        HomeTopBar(theme, if (lan) (if (unionLabel) "Unión" else "LAN") else "Local · P1") {
-            GlassAction(download, enabled = !downloading && (counts[filter?.toUi()] ?: 0) > 0) {
-                Text(if (downloading) "Descargando…" else "Portadas")
-            }
+        HomeTopBar(theme, if (lan) (if (unionLabel) "Unión" else "LAN") else "Local", label, LibraryUi.filtersOpen, { LibraryUi.filtersOpen = !LibraryUi.filtersOpen })
+        if (LibraryUi.filtersOpen) {
+            ConsoleTabs(theme, filter?.toUi(), counts) { change(it.toConsole()) }
+            LibraryTools(theme)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                GlassAction(download, enabled = !downloading && (counts[filter?.toUi()] ?: 0) > 0) {
+                    Text(if (downloading) "Descargando…" else "Descargar portadas")
+                }
             GlassAction(cores, enabled = ready) { Text("Cores") }
+            }
         }
-        ConsoleTabs(theme, filter?.toUi(), counts) { change(it.toConsole()) }
-        LibraryTools(theme)
     }
 }
 

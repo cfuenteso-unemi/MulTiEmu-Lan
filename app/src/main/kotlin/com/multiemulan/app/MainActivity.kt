@@ -324,6 +324,7 @@ class MainActivity : ComponentActivity() {
                 .putBoolean("reduceMotion", com.multiemulan.ui.UiPrefs.reduceMotion).apply()
         }
         welcome = !lanPrefs.getBoolean("welcomeDone", false) && tree == null
+        watchBattery()
         com.multiemulan.ui.LibraryUi.meta = com.multiemulan.ui.LibraryMeta(
             { lanPrefs.getString("meta.$it", null) }, { key, value -> lanPrefs.edit().putString("meta.$key", value).apply() })
         com.multiemulan.ui.UiSounds.enabled = lanPrefs.getBoolean("uiSounds", true)
@@ -731,6 +732,21 @@ class MainActivity : ComponentActivity() {
     private var settings by mutableStateOf(false)
     private var sheetGame by mutableStateOf<LibraryGame?>(null)
     private var welcome by mutableStateOf(false)
+    private var batteryReceiver: android.content.BroadcastReceiver? = null
+
+    private fun watchBattery() {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: android.content.Intent) = readBattery(intent)
+        }
+        batteryReceiver = receiver
+        readBattery(registerReceiver(receiver, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED)))
+    }
+
+    private fun readBattery(intent: android.content.Intent?) {
+        val level = intent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = intent?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) ?: -1
+        com.multiemulan.ui.UiStatus.battery = if (level >= 0 && scale > 0) level * 100 / scale else null
+    }
     private var lanMenuOpen by mutableStateOf(false)
     private val profiles by lazy { Console.entries.associateWith { CoreProfile(it, lanPrefs) } }
     private var filter by mutableStateOf<Console?>(null)
@@ -922,6 +938,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         AppLog.record("APP", "Cierre de actividad")
+        batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
         discardSelection()
         stopLan()
         stopGame()
