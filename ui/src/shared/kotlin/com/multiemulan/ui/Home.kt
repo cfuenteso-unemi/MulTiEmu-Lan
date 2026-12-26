@@ -185,7 +185,7 @@ fun GameTile(theme: ConsoleThemeSpec, game: UiGame, cover: ImageBitmap?, enabled
         Text(game.console.label, Modifier.align(Alignment.TopStart).padding(2.dp)
             .background(consoleAccent(game.console), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
             color = Color.White, fontSize = 10.sp)
-        if (onFavorite != null) Text(if (favorite) "★" else "☆", Modifier.align(Alignment.TopEnd)
+        if (onFavorite != null) Text(if (favorite) "★" else "☆", Modifier.align(Alignment.TopEnd).padding(2.dp).clip(CircleShape).background(Color.White.copy(alpha = .8f))
             .clickable {
                 UiSounds.move()
                 onFavorite()

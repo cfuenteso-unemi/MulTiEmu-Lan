@@ -74,6 +74,7 @@ fun main() = application {
         title = if (DesktopInstance.number > 1) "MulTiEmu-Lan · ventana ${DesktopInstance.number}" else "MulTiEmu-Lan",
         onPreviewKeyEvent = state::onKey,
     ) {
+        remember { window.minimumSize = java.awt.Dimension(560, 380) }
         App(state, window)
     }
 }
@@ -101,7 +102,8 @@ private fun App(state: DesktopState, window: Frame) {
         state.windowFocused = focused
         if (!focused) state.releaseKeys() else state.push()
     }
-    com.multiemulan.ui.AppTheme(colorScheme = lightColorScheme(primary = theme.accent, surface = Color.White,
+    com.multiemulan.ui.AppTheme(referenceWidth = 960.dp, referenceHeight = 540.dp,
+        colorScheme = lightColorScheme(primary = theme.accent, surface = Color.White,
         onSurface = Ink, secondary = Blue, surfaceContainerHigh = Color.White)) {
         if (state.playing) PlayScreen(state, theme) else LibraryScreen(state, theme, window)
     }

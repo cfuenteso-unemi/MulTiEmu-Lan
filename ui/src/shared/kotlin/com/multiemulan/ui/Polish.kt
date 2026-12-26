@@ -2,8 +2,10 @@ package com.multiemulan.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ColorScheme
@@ -21,8 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import kotlin.math.pow
 
 /** Accessibility choices shared by both apps. Each app saves them through [onChanged]. */
 object UiPrefs {
@@ -38,12 +42,24 @@ object UiPrefs {
     }
 }
 
-/** Material theme plus the text size chosen in the accessibility settings (it scales every text, dialogs included). */
+/**
+ * Material theme, text size from the accessibility settings, and automatic scaling: the whole interface grows or shrinks with the
+ * window so it looks the same on a phone, a tablet, a window and full screen. [referenceWidth] x [referenceHeight] is the size
+ * (in landscape) where the scale is 1; the scale follows the size gently (power 0.6) and stays between 0.85 and 2.2.
+ */
 @Composable
-fun AppTheme(colorScheme: ColorScheme, content: @Composable () -> Unit) {
+fun AppTheme(colorScheme: ColorScheme, referenceWidth: Dp = 640.dp, referenceHeight: Dp = 360.dp,
+    content: @Composable () -> Unit) {
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * UiPrefs.fontScale)) {
-        MaterialTheme(colorScheme = colorScheme, content = content)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val landscape = maxWidth >= maxHeight
+        val width = if (landscape) referenceWidth else referenceHeight
+        val height = if (landscape) referenceHeight else referenceWidth
+        val ratio = minOf(maxWidth / width, maxHeight / height)
+        val scale = ratio.toDouble().pow(0.6).toFloat().coerceIn(0.85f, 2.2f)
+        CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale * UiPrefs.fontScale)) {
+            MaterialTheme(colorScheme = colorScheme, content = content)
+        }
     }
 }
 
