@@ -54,7 +54,7 @@ fun Waves(theme: ConsoleThemeSpec) {
     )))) {
         for (fraction in layers) {
             val y = size.height * fraction
-            val swell = sin(phase.value + fraction * 6) * size.height * .09f
+            val swell = sin((if (UiPrefs.reduceMotion) 0f else phase.value) + fraction * 6) * size.height * .09f
             path.apply {
                 reset()
                 moveTo(0f, y)

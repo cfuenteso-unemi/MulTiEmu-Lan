@@ -74,6 +74,7 @@ class DesktopState {
     var localGame by mutableStateOf(false)
     var menuOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
+    var welcome by mutableStateOf(DesktopSettings.get("welcomeDone") != "true" && DesktopStorage.root == null)
 
     var menuGame by mutableStateOf<LibraryGame?>(null)
     var lanAddress by mutableStateOf(DesktopInstance.guestIp ?: DesktopSettings.get("lanAddress"))

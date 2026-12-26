@@ -20,6 +20,12 @@ object DesktopSounds : UiSoundOutput {
             DesktopSettings.set("uiSounds", UiSounds.enabled.toString())
             DesktopSettings.set("uiSoundsVolume", UiSounds.volume.toString())
         }
+        com.multiemulan.ui.UiPrefs.fontLevel = DesktopSettings.get("fontLevel", "0").toIntOrNull()?.coerceIn(0, 2) ?: 0
+        com.multiemulan.ui.UiPrefs.reduceMotion = DesktopSettings.get("reduceMotion") == "true"
+        com.multiemulan.ui.UiPrefs.onChanged = {
+            DesktopSettings.set("fontLevel", com.multiemulan.ui.UiPrefs.fontLevel.toString())
+            DesktopSettings.set("reduceMotion", com.multiemulan.ui.UiPrefs.reduceMotion.toString())
+        }
         if (DesktopInstance.number == 1) UiSounds.install(this)
     }
 

@@ -44,6 +44,7 @@ internal fun SettingsDialog(state: DesktopState, theme: ConsoleThemeSpec) {
             ActionItem("Configurar mando", "✥") { state.startPadConfig() },
             SliderItem("padDeadzone", "Zona muerta del stick", 5, 90, 37),
         )),
+        SettingsCategory("Accesibilidad", "◎", listOf(CustomItem { com.multiemulan.ui.AccessibilitySettings(theme) })),
         SettingsCategory("Guardado", "▤", listOf(
             ChoiceItem("autosave", "Guardado automático", listOf("Cada 15 s", "Cada 30 s", "Cada 60 s", "Solo al salir"), default = 1),
             CustomItem { Text("Carpeta: ${state.root ?: "sin configurar"}", style = theme.label) },

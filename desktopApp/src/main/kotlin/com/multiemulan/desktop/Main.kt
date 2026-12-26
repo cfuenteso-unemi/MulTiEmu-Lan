@@ -101,7 +101,7 @@ private fun App(state: DesktopState, window: Frame) {
         state.windowFocused = focused
         if (!focused) state.releaseKeys() else state.push()
     }
-    MaterialTheme(colorScheme = lightColorScheme(primary = theme.accent, surface = Color.White,
+    com.multiemulan.ui.AppTheme(colorScheme = lightColorScheme(primary = theme.accent, surface = Color.White,
         onSurface = Ink, secondary = Blue, surfaceContainerHigh = Color.White)) {
         if (state.playing) PlayScreen(state, theme) else LibraryScreen(state, theme, window)
     }
@@ -171,69 +171,12 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
             ))
         }
         if (state.settingsOpen) SettingsDialog(state, theme)
+        if (state.welcome) WelcomeHost(state, theme)
         if (state.padStep >= 0) PadConfigDialog(state, theme)
         state.menuGame?.let { GameSheetDialog(state, theme, it) }
         if (state.coresOpen) CoresDialog(state, theme)
         state.lanStatus?.let { LanStatusDialog(state, theme, it) }
     }
-}
-
-@Composable
-private fun GameMenuDialog(state: DesktopState, theme: ConsoleThemeSpec, game: LibraryGame) {
-    AlertDialog(
-        shape = theme.shape, containerColor = theme.surface,
-        onDismissRequest = { state.closeMenu() },
-        title = { Text(game.file.nameWithoutExtension, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
-                PanelAction(theme, "Jugar local") { state.open(game) }
-                if (game.console == Console.GBA && !DesktopCores.bridgeAvailable()) {
-                    Text("GBA por red necesita el puente de cable (multiemu_mgba_sio.dll). Compílalo con desktop-native/build-gba-bridge.ps1.", style = theme.label)
-                } else {
-                    PanelAction(theme, "Crear sala (anfitrión · P1)") { state.startLan(game, true, "") }
-                    OutlinedTextField(
-                        value = state.lanAddress, onValueChange = { state.lanAddress = it },
-                        singleLine = true, label = { Text("IP del anfitrión") }, modifier = Modifier.fillMaxWidth(),
-                    )
-                    PanelAction(theme, "Unirse a la sala (invitado · P2)") { state.startLan(game, false, state.lanAddress.trim()) }
-                    PanelAction(theme, if (state.browsing) "Buscando salas… (toca para repetir)" else "Buscar salas en la red") {
-                        state.browseRooms(game)
-                    }
-                    state.rooms.filter { (it.console == null || it.console == game.console) && !state.roomsWireless }.forEach { room ->
-                        PanelAction(theme, "${room.name} · ${room.game.ifBlank { "?" }} · ${room.address}") {
-                            state.startLan(game, false, room.address)
-                        }
-                    }
-                }
-                if (game.console == Console.GBA) {
-                    if (!DesktopCores.gpspAvailable()) {
-                        Text("La unión inalámbrica necesita el puente multiemu_gpsp_rfu.dll. Compílalo con desktop-native/build-gpsp-bridge.ps1.", style = theme.label)
-                    } else {
-                        Text("Unión inalámbrica · adaptador inalámbrico de GBA (gpSP)", style = theme.label)
-                        if (!DesktopCores.bridgeAvailable()) {
-                            OutlinedTextField(
-                                value = state.lanAddress, onValueChange = { state.lanAddress = it },
-                                singleLine = true, label = { Text("IP del anfitrión") }, modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        PanelAction(theme, "Crear sala inalámbrica (anfitrión · P1)") { state.startLan(game, true, "", wireless = true) }
-                        PanelAction(theme, "Unirse a la sala inalámbrica (invitado · P2)") {
-                            state.startLan(game, false, state.lanAddress.trim(), wireless = true)
-                        }
-                        PanelAction(theme, if (state.browsing && state.roomsWireless) "Buscando salas… (toca para repetir)" else "Buscar salas inalámbricas") {
-                            state.browseRooms(game, wireless = true)
-                        }
-                        state.rooms.filter { state.roomsWireless }.forEach { room ->
-                            PanelAction(theme, "${room.name} · ${room.game.ifBlank { "?" }} · ${room.address}") {
-                                state.startLan(game, false, room.address, wireless = true)
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton({ state.closeMenu() }) { Text("Cerrar") } },
-    )
 }
 
 @Composable
@@ -317,32 +260,6 @@ private fun PadConfigDialog(state: DesktopState, theme: ConsoleThemeSpec) {
             }
         },
         confirmButton = { TextButton({ state.cancelPadConfig() }) { Text("Cancelar") } },
-    )
-}
-
-@Composable
-private fun LegacySettingsDialog(state: DesktopState, theme: ConsoleThemeSpec) {
-    AlertDialog(
-        shape = theme.shape, containerColor = theme.surface,
-        onDismissRequest = { state.settingsOpen = false },
-        title = { Text("Ajustes") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Descargar portadas", Modifier.weight(1f))
-                    Switch(state.downloadArt, state::chooseDownloadArt)
-                }
-                Pill("Proporción · " + listOf("Nativa", "4:3", "3:2")[state.aspect], state::cycleAspect)
-                Pill("Filtro · " + if (state.smooth) "Suave" else "Píxel", state::toggleSmooth)
-                Pill("Limpiar caché de portadas", state::clearCovers)
-                com.multiemulan.ui.SoundSettings()
-                Text("Carpeta: ${state.root ?: "sin configurar"}", style = theme.label)
-                Text("Mando: ${state.padStatus}", style = theme.label)
-                Pill("Configurar mando") { state.startPadConfig() }
-                Text("Datos: ${DesktopPaths.base}", style = theme.label)
-            }
-        },
-        confirmButton = { TextButton({ state.settingsOpen = false }) { Text("Cerrar") } },
     )
 }
 

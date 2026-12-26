@@ -116,7 +116,7 @@ fun GameTile(theme: ConsoleThemeSpec, game: UiGame, cover: ImageBitmap?, enabled
     sound: UiSound = UiSound.Confirm, onClick: () -> Unit) {
     val shape = theme.shape
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "Escala")
+    val scale by animateFloatAsState(if (focused && !UiPrefs.reduceMotion) 1.06f else 1f, label = "Escala")
     Column(Modifier.fillMaxWidth().aspectRatio(1f).padding(4.dp)
         .graphicsLayer { scaleX = scale; scaleY = scale }
         .shadow(if (focused) 10.dp else 3.dp, shape)

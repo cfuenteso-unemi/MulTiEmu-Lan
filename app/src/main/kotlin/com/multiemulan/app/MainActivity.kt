@@ -317,6 +317,13 @@ class MainActivity : ComponentActivity() {
         AppLog.record("APP", "Inicio v${info.versionName} ($code)")
         dynamicTheme = lanPrefs.getBoolean("dynamicTheme", true)
         downloadArt = lanPrefs.getBoolean("downloadArt", true)
+        com.multiemulan.ui.UiPrefs.fontLevel = lanPrefs.getInt("fontLevel", 0).coerceIn(0, 2)
+        com.multiemulan.ui.UiPrefs.reduceMotion = lanPrefs.getBoolean("reduceMotion", false)
+        com.multiemulan.ui.UiPrefs.onChanged = {
+            lanPrefs.edit().putInt("fontLevel", com.multiemulan.ui.UiPrefs.fontLevel)
+                .putBoolean("reduceMotion", com.multiemulan.ui.UiPrefs.reduceMotion).apply()
+        }
+        welcome = !lanPrefs.getBoolean("welcomeDone", false) && tree == null
         com.multiemulan.ui.LibraryUi.meta = com.multiemulan.ui.LibraryMeta(
             { lanPrefs.getString("meta.$it", null) }, { key, value -> lanPrefs.edit().putString("meta.$key", value).apply() })
         com.multiemulan.ui.UiSounds.enabled = lanPrefs.getBoolean("uiSounds", true)
@@ -350,7 +357,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val activeConsole = if (game != null || lanMenuOpen || showRooms || pending != null) flow.selected?.core?.console else filter
             val theme = consoleTheme(activeConsole.takeIf { dynamicTheme })
-            MaterialTheme(colorScheme = lightColorScheme(primary = theme.accent, surface = Color.White,
+            com.multiemulan.ui.AppTheme(colorScheme = lightColorScheme(primary = theme.accent, surface = Color.White,
                 onSurface = Ink, secondary = Blue, surfaceContainerHigh = Color.White)) {
                 val output = game
                 if (output != null) PlayScreen(output) else BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -387,6 +394,7 @@ class MainActivity : ComponentActivity() {
                         storageMessage?.let { Text(it) }
                         if (settings) SettingsDialog(false) { settings = false }
                         sheetGame?.let { GameSheetHost(it, theme) }
+                        if (welcome) WelcomeHost(theme)
                         if (lanMenuOpen) AlertDialog(shape = theme.shape, containerColor = theme.surface,
                             onDismissRequest = { lanMenuOpen = false },
                             title = { Text(if (wirelessMode) "Sala Unión · inalámbrico" else "Salas multijugador LAN") },
@@ -669,6 +677,7 @@ class MainActivity : ComponentActivity() {
                 ToggleItem("haptics", "Vibración háptica"),
                 ChoiceItem("swap", "Teclas J/K", listOf("B/A", "A/B")),
             )))
+            add(SettingsCategory("Accesibilidad", "◎", listOf(CustomItem { com.multiemulan.ui.AccessibilitySettings(theme) })))
             add(SettingsCategory("Guardado", "▤", buildList<SettingItem> {
                 if (!inGame && profile.console == Console.GBA) {
                     add(ChoiceItem("saveFormat", "Formato de guardado GBA", listOf(".sav", ".srm")))
@@ -705,9 +714,28 @@ class MainActivity : ComponentActivity() {
         com.multiemulan.ui.LibraryUi.meta.addSeconds(key, (System.currentTimeMillis() - playStartedAt) / 1000)
     }
 
+    @Composable
+    private fun WelcomeHost(theme: ConsoleThemeSpec) {
+        com.multiemulan.ui.WelcomeWizard(theme, listOf(
+            com.multiemulan.ui.WelcomeStep("Bienvenido a MulTiEmu-Lan",
+                "Juega NES, SNES y GBA en tu teléfono, solo o por red local con otros jugadores. Esta guía tiene cuatro pasos cortos."),
+            com.multiemulan.ui.WelcomeStep("Tu carpeta de emuladores",
+                "Elige una carpeta para ROMs, partidas y portadas. Se crea una subcarpeta por consola.",
+                "Elegir carpeta") { chooseTree.launch(null) },
+            com.multiemulan.ui.WelcomeStep("Controles",
+                "En pantalla tienes los botones táctiles, y puedes conectar un mando Bluetooth. El tamaño, la opacidad y la vibración se cambian en Ajustes, Controles."),
+            com.multiemulan.ui.WelcomeStep("Juega en red",
+                "Toca un juego y elige Crear sala o Unirse a una sala. Los dos jugadores deben estar en la misma red Wi-Fi."),
+        )) {
+            lanPrefs.edit().putBoolean("welcomeDone", true).apply()
+            welcome = false
+        }
+    }
+
     private var quick by mutableStateOf(false)
     private var settings by mutableStateOf(false)
     private var sheetGame by mutableStateOf<LibraryGame?>(null)
+    private var welcome by mutableStateOf(false)
     private var lanMenuOpen by mutableStateOf(false)
     private val profiles by lazy { Console.entries.associateWith { CoreProfile(it, lanPrefs) } }
     private var filter by mutableStateOf<Console?>(null)
@@ -839,98 +867,10 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun SettingsHeading(title: String, theme: ConsoleThemeSpec) {
-        HorizontalDivider(color = theme.accent.copy(alpha = .4f))
-        Text(title, color = theme.accent, style = MaterialTheme.typography.titleMedium)
-    }
-
-    @Composable
     private fun PanelAction(theme: ConsoleThemeSpec, label: String, click: () -> Unit) {
         Surface(onClick = { com.multiemulan.ui.UiSounds.play(com.multiemulan.ui.UiSounds.forLabel(label)); click() }, modifier = Modifier.fillMaxWidth(), shape = theme.shape,
             color = theme.middle.copy(alpha = .55f), contentColor = Ink) {
             Text(label, Modifier.padding(14.dp), style = theme.label)
-        }
-    }
-
-    @Composable
-    private fun LegacySettingsDialog(inGame: Boolean, dismiss: () -> Unit) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = dismiss,
-            properties = androidx.compose.ui.window.DialogProperties(decorFitsSystemWindows = false)) {
-            val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { focus.requestFocus() }
-            val theme = consoleTheme((if (inGame) currentProfile.console else filter).takeIf { dynamicTheme })
-            Surface(shape = theme.shape, color = theme.surface,
-                modifier=Modifier.onPreviewKeyEvent { event ->
-                    if (event.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_ESCAPE) false else {
-                        if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && event.nativeKeyEvent.repeatCount == 0) dismiss()
-                        true
-                    }
-                }.focusRequester(focus).focusable()) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-                    verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    val profile = currentProfile
-                    Text("Ajustes · ${profile.console.label}", style=MaterialTheme.typography.titleLarge)
-                    if (!inGame) Row { Console.entries.forEach { c -> GlassAction({ setLibraryFilter(c) }) { Text(c.label) } } }
-                    SettingsHeading("Apariencia", theme)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Tema dinámico por consola", Modifier.weight(1f))
-                        Switch(dynamicTheme, {
-                            com.multiemulan.ui.UiSounds.toggle()
-                            dynamicTheme = it
-                            lanPrefs.edit().putBoolean("dynamicTheme", it).apply()
-                        })
-                    }
-                    if (!inGame) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Descargar portadas", Modifier.weight(1f))
-                            Switch(downloadArt, {
-                                com.multiemulan.ui.UiSounds.toggle()
-                                downloadArt = it
-                                suppressDownload = false
-                                lanPrefs.edit().putBoolean("downloadArt", it).apply()
-                            })
-                        }
-                        Pill("Limpiar caché de portadas", ::clearCovers)
-                    }
-                    Row(verticalAlignment=Alignment.CenterVertically) {
-                        Text("Ver métricas", Modifier.weight(1f))
-                        Switch(metrics, { com.multiemulan.ui.UiSounds.toggle(); metrics = it })
-                    }
-                    com.multiemulan.ui.SoundSettings()
-                    SettingsHeading("Controles", theme)
-                    Text("Opacidad de controles · ${profile.value("opacity", 78)} %")
-                    Slider(profile.value("opacity", 78).toFloat(), { profile.set("opacity", it.roundToInt()) }, valueRange=20f..100f)
-                    Text("Tamaño de controles · ${profile.value("size", 100)} %")
-                    Slider(profile.value("size", 100).toFloat(), { profile.set("size", it.roundToInt()) }, valueRange=65f..125f)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Vibración háptica", Modifier.weight(1f))
-                        Switch(profile.value("haptics") == 1, { com.multiemulan.ui.UiSounds.toggle(); profile.set("haptics", if (it) 1 else 0) })
-                    }
-                    ProfileChoice(profile, "swap", "Teclas J/K", listOf("B/A", "A/B"))
-                    SettingsHeading("Audio y Video", theme)
-                    ProfileChoice(profile, "aspect", "Proporción", listOf("Nativa", "4:3", "3:2"))
-                    ProfileChoice(profile, "orientation", "Orientación", listOf("Automática", "Horizontal", "Vertical"))
-                    ProfileChoice(profile, "filter", "Filtro", listOf("Píxel", "Suave"))
-                    ProfileChoice(profile, "mute", "Audio", listOf("PCM estéreo", "Silencio"))
-                    val rates = listOf(0, 48000, 44100)
-                    val rate = profile.value("sampleRate")
-                    Pill("Frecuencia al iniciar · " + (if (rate == 0) "Del core" else "$rate Hz")) {
-                        profile.set("sampleRate", rates[(rates.indexOf(rate) + 1) % rates.size])
-                    }
-                    SettingsHeading("Cores y Guardados", theme)
-                    if (!inGame && profile.console == Console.GBA) {
-                        ProfileChoice(profile, "saveFormat", "Formato de guardado GBA", listOf(".sav", ".srm"))
-                    }
-                    Text("emulators/${profile.console.name.lowercase()}/ · bios/")
-                    if (!inGame) {
-                        PanelAction(theme, "Gestionar cores") { dismiss(); showCores = true }
-                        Pill("Carpeta base de emuladores") { chooseTree.launch(tree) }
-                        tree?.let { Text(Uri.decode(it.lastPathSegment.orEmpty())) }
-                    }
-                    storageMessage?.let { Text(it) }
-                    PanelAction(theme, "Volver", dismiss)
-                }
-            }
         }
     }
 
@@ -1517,12 +1457,6 @@ private class GameOutput(
             cleanup()
         }
     }
-}
-
-@Composable
-private fun ProfileChoice(profile: CoreProfile, key: String, label: String, options: List<String>) {
-    val index = profile.value(key)
-    Pill("$label · ${options[index]}") { profile.set(key, (index + 1) % options.size) }
 }
 
 @Composable
