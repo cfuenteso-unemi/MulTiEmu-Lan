@@ -24,4 +24,5 @@ rootProject.name = "MulTiEmu-Lan"
 include(":app")
 include(":shared")
 include(":engine")
+include(":ui")
 include(":desktopApp")

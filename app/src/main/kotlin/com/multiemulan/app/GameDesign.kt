@@ -1,10 +1,8 @@
 package com.multiemulan.app
 
 import android.view.KeyEvent.*
-import androidx.compose.animation.core.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import kotlin.math.sin
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -12,9 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.*
 import com.multiemulan.shared.Console
@@ -22,11 +18,21 @@ import com.multiemulan.shared.NesButton
 import com.multiemulan.shared.NesButton.*
 import com.multiemulan.shared.NesButton.R
 
-internal val Blue = Color(0xFF0095DA)
-internal val Cyan = Color(0xFF2AE3FF)
-internal val Ink = Color(0xFF3C4043)
-private val pearl = Color(0xFFE2EFF2)
-private val glass = Brush.verticalGradient(listOf(Color.White, Color.White, pearl))
+// Colors and basic components come from the shared :ui module. These forwards keep the existing call sites unchanged.
+internal val Blue = com.multiemulan.ui.Blue
+internal val Cyan = com.multiemulan.ui.Cyan
+internal val Ink = com.multiemulan.ui.Ink
+
+@Composable
+internal fun Waves(theme: ConsoleThemeSpec) = com.multiemulan.ui.Waves(theme)
+
+@Composable
+internal fun GlassAction(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit) = com.multiemulan.ui.GlassAction(onClick, modifier, enabled, content)
+
+@Composable
+internal fun Pill(label: String, click: () -> Unit) = com.multiemulan.ui.Pill(label, click)
+
 internal val keyButtons = mapOf(
     KEYCODE_W to UP,
     KEYCODE_DPAD_UP to UP,
@@ -52,46 +58,6 @@ internal val keyButtons = mapOf(
     KEYCODE_TAB to SELECT,
     KEYCODE_DEL to SELECT,
 )
-
-@Composable
-internal fun Waves(theme: ConsoleThemeSpec) {
-    val phase = rememberInfiniteTransition(label = "Ondas").animateFloat(
-        0f, (2 * Math.PI).toFloat(), infiniteRepeatable(tween(12000, easing = LinearEasing)), label = "Fase")
-    val layers = remember { floatArrayOf(.25f, .48f, .68f) }
-    val path = remember { Path() }
-    Canvas(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
-        theme.top, theme.middle, theme.surface
-    )))) {
-        for (fraction in layers) {
-            val y = size.height * fraction
-            val swell = sin(phase.value + fraction * 6) * size.height * .09f
-            path.apply {
-                reset()
-                moveTo(0f,y)
-                cubicTo(size.width*.36f,y+size.height*.12f+swell,size.width*.68f,y-size.height*.12f-swell,size.width,y)
-                lineTo(size.width,size.height); lineTo(0f,size.height); close()
-            }
-            drawPath(path,Color.White.copy(alpha=.24f))
-        }
-    }
-}
-
-@Composable
-internal fun GlassAction(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    content: @Composable RowScope.() -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    Row(modifier.padding(2.dp).onFocusChanged { focused = it.isFocused }.clip(CircleShape)
-        .background(glass).border(1.dp,if(focused) Cyan else pearl,CircleShape)
-        .clickable(enabled=enabled,onClick=onClick).alpha(if(enabled) 1f else .45f)
-        .padding(horizontal=12.dp,vertical=8.dp), horizontalArrangement=Arrangement.Center,
-        verticalAlignment=Alignment.CenterVertically, content=content)
-}
-
-@Composable
-internal fun Pill(label: String, click: () -> Unit) {
-    Box(Modifier.clip(CircleShape).background(glass).border(2.dp,Cyan,CircleShape)
-        .clickable(onClick=click).padding(horizontal=16.dp,vertical=10.dp)) { Text(label,color=Ink) }
-}
 
 @Composable
 internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: List<LibraryGame>,

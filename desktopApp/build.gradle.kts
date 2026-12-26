@@ -42,6 +42,7 @@ tasks.processResources {
 
 dependencies {
     implementation(project(":engine"))
+    implementation(project(":ui"))
     implementation(libs.libretro.kmp)
     implementation("org.jmdns:jmdns:3.6.5")
     implementation("net.java.dev.jna:jna:5.17.0")

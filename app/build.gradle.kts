@@ -69,6 +69,7 @@ android {
 
 dependencies {
     implementation(project(":shared"))
+    implementation(project(":ui"))
     implementation(libs.archive.android)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
