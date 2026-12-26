@@ -92,6 +92,14 @@ class DesktopSession(
         var frameInput = NesInputs(0, 0)
         var presenting = true
         var audio: AudioOut? = null
+        val log = runCatching {
+            val role = if (multiPak != null) "gba-p${multiPak.player}" else if (lan != null) (if (lan.isHost) "lan-p1" else "lan-p2") else "local"
+            DesktopSessionLog(DesktopStorage.dir(console, "logs"), role, "${console.label} · ${rom.nameWithoutExtension}")
+        }.getOrNull()
+        var pcmFrames = 0L
+        var videoFrames = 0
+        var pcmWindow = 0L
+        var audioNanos = 0L
         val frontend = object : LibretroFrontend {
             override val systemDirectory =
                 (if (scratch != null) File(scratch, "system").apply { mkdirs() } else DesktopStorage.dir(console, "bios")).path
@@ -99,11 +107,27 @@ class DesktopSession(
                 (if (scratch != null) File(scratch, "saves").apply { mkdirs() } else DesktopStorage.dir(console, "saves")).path
 
             override fun onVideoFrame(frame: VideoFrame) {
-                if (presenting) publish(frame)
+                if (!presenting) return
+                publish(frame)
+                if (console == Console.GBA && ++videoFrames == 8) {
+                    val measured = detectGbaSourceRate(pcmFrames, videoFrames)
+                    val current = audio?.sourceRate
+                    if (measured != null && current != null && measured != current) {
+                        log?.record("audio: frecuencia real del core $measured Hz (antes $current Hz)")
+                        audio?.sourceRate = measured
+                    }
+                    pcmFrames = 0L
+                    videoFrames = 0
+                }
             }
 
             override fun onAudio(samples: ShortArray, frames: Int) {
-                if (presenting) audio?.write(samples, frames)
+                if (!presenting) return
+                pcmFrames += frames
+                pcmWindow += frames
+                val start = System.nanoTime()
+                audio?.write(samples, frames)
+                audioNanos += System.nanoTime() - start
             }
 
             override fun inputState(port: Int, device: Int, index: Int, id: Int): Short {
@@ -145,6 +169,7 @@ class DesktopSession(
                 val timing = libretro.avInfo.timing
                 check(timing.fps.isFinite() && timing.fps > 0) { "El core no informó una velocidad válida." }
                 audio = AudioOut.open(timing.sampleRate.roundToInt())
+                log?.record("inicio core=${libretro.systemInfo.libraryName} ${libretro.systemInfo.libraryVersion} fps=${timing.fps} sampleRate=${timing.sampleRate} audio=${if (audio != null) "abierto" else "sin salida"} rom=${rom.name}")
                 val frameNanos = (1_000_000_000.0 / timing.fps).roundToLong()
                 val network = lan?.let {
                     RollbackPipeline(it, frameNanos, object : RollbackHost {
@@ -168,7 +193,12 @@ class DesktopSession(
                     var frames = 0
                     var workNanos = 0L
                     var windowStart = System.nanoTime()
+                    var logStart = System.nanoTime()
+                    var logFrames = 0
+                    var logWork = 0L
+                    var logWorkMax = 0L
                     while (!stopped) {
+                        val iterStart = System.nanoTime()
                         if (paused && network == null && multiPak == null) {
                             while (paused && !stopped) Thread.sleep(16)
                             deadline = System.nanoTime()
@@ -203,10 +233,32 @@ class DesktopSession(
                             libretro.run()
                             if (saveFile != null && ++frames % SAVE_PERIOD == 0) saved = flush(libretro, saveFile, saved)
                         }
+                        val workDone = System.nanoTime() - iterStart
                         deadline += frameNanos + (network?.syncNanos ?: 0L)
                         val remaining = deadline - System.nanoTime()
                         if (remaining > 0) DesktopTiming.sleepUntil(deadline)
                         else if (multiPak != null || remaining < -frameNanos) deadline = System.nanoTime()
+                        if (log != null) {
+                            logFrames++
+                            logWork += workDone
+                            if (workDone > logWorkMax) logWorkMax = workDone
+                            val now = System.nanoTime()
+                            if (now - logStart >= 1_000_000_000L) {
+                                val seconds = (now - logStart) / 1e9
+                                val out = audio
+                                val rtt = multiPak?.rttNanos ?: network?.rtt ?: -1L
+                                log.record(String.format(java.util.Locale.ROOT,
+                                    "fps=%.1f workMs=%.2f workMaxMs=%.2f audioWriteMs=%.3f pcmPerSec=%.0f sourceHz=%d bufferMs=%d underruns=%d drops=%d rttMs=%.2f",
+                                    logFrames / seconds, logWork / logFrames / 1e6, logWorkMax / 1e6, audioNanos / logFrames / 1e6,
+                                    pcmWindow / seconds, out?.sourceRate ?: 0, out?.bufferMs ?: -1, out?.underruns ?: -1, out?.drops ?: -1, rtt / 1e6))
+                                logStart = now
+                                logFrames = 0
+                                logWork = 0L
+                                logWorkMax = 0L
+                                audioNanos = 0L
+                                pcmWindow = 0L
+                            }
+                        }
                     }
                 } finally {
                     network?.close()
@@ -216,7 +268,11 @@ class DesktopSession(
                     if (saveFile != null) runCatching { flush(libretro, saveFile, saved) }
                 }
             }
+        } catch (failure: Throwable) {
+            log?.record("error: ${failure.javaClass.simpleName}: ${failure.message}")
+            throw failure
         } finally {
+            log?.close(if (stopped) "cerrada" else "terminada")
             scratch?.deleteRecursively()
         }
     }

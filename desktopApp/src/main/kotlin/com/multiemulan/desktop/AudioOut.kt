@@ -10,16 +10,25 @@ import javax.sound.sampled.SourceDataLine
  * stretch the sound slightly instead of letting the buffer grow (delay) or run dry (clicks). A block is dropped only if
  * the device has no room at all.
  */
-class AudioOut private constructor(private val line: SourceDataLine, private val sourceRate: Int) : AutoCloseable {
+class AudioOut private constructor(private val line: SourceDataLine, @Volatile var sourceRate: Int) : AutoCloseable {
     private var phase = 0.0
     private var lastLeft = 0
     private var lastRight = 0
     private var bytes = ByteArray(0)
 
+    @Volatile var underruns = 0
+        private set
+
+    @Volatile var drops = 0
+        private set
+
+    val bufferMs: Int get() = (line.bufferSize - line.available()) / 4 * 1000 / OUT_RATE
+
     fun write(samples: ShortArray, frames: Int) {
         if (frames <= 0) return
         val free = line.available()
         val fill = (line.bufferSize - free) / 4
+        if (fill == 0) underruns++
         val error = (fill - TARGET_FRAMES).toDouble() / TARGET_FRAMES
         val adjust = (error * 0.02).coerceIn(-MAX_ADJUST, MAX_ADJUST)
         val step = sourceRate.toDouble() / OUT_RATE * (1 + adjust)
@@ -43,7 +52,7 @@ class AudioOut private constructor(private val line: SourceDataLine, private val
         phase = position - frames
         lastLeft = samples[(frames - 1) * 2].toInt()
         lastRight = samples[(frames - 1) * 2 + 1].toInt()
-        if (length > 0 && free >= length) line.write(bytes, 0, length)
+        if (length > 0 && free >= length) line.write(bytes, 0, length) else if (length > 0) drops++
     }
 
     override fun close() {
