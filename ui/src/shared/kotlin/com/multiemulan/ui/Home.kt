@@ -1,6 +1,7 @@
 package com.multiemulan.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,10 +39,16 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -67,20 +74,77 @@ private fun clockText(): String {
     return String.format(java.util.Locale.ROOT, "%02d:%02d", now.hour, now.minute)
 }
 
-/** Phone-style status of the device, set by each app. */
+/** State of the device shown in the top bar, set by each app (battery) or by the library itself (network). */
 object UiStatus {
     /** Battery level 0..100, or null when there is no battery or the app does not read it. */
     var battery by mutableStateOf<Int?>(null)
+
+    /** True when the device has a local network address; null while unknown. */
+    var online by mutableStateOf<Boolean?>(null)
+
+    private var watching = false
+
+    @Synchronized
+    fun startNetworkWatch() {
+        if (watching) return
+        watching = true
+        Thread({
+            while (true) {
+                online = runCatching { hasLanAddress() }.getOrNull()
+                Thread.sleep(10_000)
+            }
+        }, "Network status").apply { isDaemon = true }.start()
+    }
+}
+
+private fun hasLanAddress(): Boolean = java.net.NetworkInterface.getNetworkInterfaces().toList().any { nic ->
+    nic.isUp && !nic.isLoopback && nic.inetAddresses.toList().any { it is java.net.Inet4Address && it.isSiteLocalAddress }
+}
+
+@Composable
+private fun WifiIcon(color: Color) {
+    Canvas(Modifier.size(width = 22.dp, height = 16.dp)) {
+        val stroke = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+        val centerX = size.width / 2
+        val baseY = size.height - 1.5.dp.toPx()
+        for (step in 1..3) {
+            val radius = size.width / 2 * step / 3
+            drawArc(color, 225f, 90f, false, Offset(centerX - radius, baseY - radius), Size(radius * 2, radius * 2), style = stroke)
+        }
+        drawCircle(color, 1.8.dp.toPx(), Offset(centerX, baseY))
+    }
 }
 
 @Composable
 private fun BatteryMeter(level: Int) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text("$level %", color = Ink, fontSize = 12.sp, maxLines = 1)
-        Box(Modifier.size(width = 22.dp, height = 11.dp).border(1.5.dp, Ink, RoundedCornerShape(3.dp)).padding(1.5.dp)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(level.coerceIn(0, 100) / 100f)
-                .background(if (level <= 20) Color(0xFFE53935) else Ink, RoundedCornerShape(1.dp)))
+    val fill = if (level <= 20) Color(0xFFE53935) else Color(0xFF43A047)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Canvas(Modifier.size(width = 28.dp, height = 14.dp)) {
+            val body = size.width - 3.dp.toPx()
+            val inset = 3.dp.toPx()
+            drawRoundRect(Ink, size = Size(body, size.height), cornerRadius = CornerRadius(3.dp.toPx()), style = Stroke(1.6.dp.toPx()))
+            drawRoundRect(fill, topLeft = Offset(inset, inset),
+                size = Size((body - 2 * inset) * level.coerceIn(0, 100) / 100f, size.height - 2 * inset),
+                cornerRadius = CornerRadius(1.5.dp.toPx()))
+            drawRoundRect(Ink, topLeft = Offset(body + 0.5.dp.toPx(), size.height * .3f),
+                size = Size(2.dp.toPx(), size.height * .4f), cornerRadius = CornerRadius(1.dp.toPx()))
         }
+        Text("$level %", color = Ink, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+/** Glass capsule of the top right corner: network, battery and clock. */
+@Composable
+private fun StatusCapsule(theme: ConsoleThemeSpec, time: String) {
+    remember { UiStatus.startNetworkWatch() }
+    val glass = Brush.verticalGradient(listOf(Color.White.copy(alpha = .96f), Color.White.copy(alpha = .72f)))
+    val rim = Brush.verticalGradient(listOf(Color.White, theme.accent.copy(alpha = .4f)))
+    Row(Modifier.shadow(3.dp, CircleShape).clip(CircleShape).background(glass).border(2.dp, rim, CircleShape)
+        .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (UiStatus.online == true) WifiIcon(theme.accent)
+        UiStatus.battery?.let { BatteryMeter(it) }
+        Text(time, color = Ink, style = theme.label, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -123,8 +187,7 @@ fun HomeTopBar(theme: ConsoleThemeSpec, mode: String, filterLabel: String, filte
             }.padding(horizontal = 12.dp, vertical = 8.dp),
             color = if (filtersOpen) Color.White else Ink, style = theme.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.weight(1f))
-        UiStatus.battery?.let { BatteryMeter(it) }
-        Text(time, color = Ink, style = theme.label)
+        StatusCapsule(theme, time)
     }
 }
 
