@@ -103,6 +103,8 @@ import com.multiemulan.shared.lan.core.lanAddresses
 import com.multiemulan.shared.NesButton
 import com.multiemulan.shared.NesOutput
 import com.multiemulan.shared.NesSession
+import com.multiemulan.ui.SheetAction
+import com.multiemulan.ui.UiSound
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -363,7 +365,7 @@ class MainActivity : ComponentActivity() {
                                         runCatching { cover(entry, location, auto)?.asImageBitmap() }.getOrNull()
                                     }
                                 }
-                                LibraryCard(theme, entry, bitmap, ready) { openLibrary(entry) }
+                                LibraryCard(theme, entry, bitmap, ready) { sheetGame = entry }
                             }
                         }
                     Column(Modifier.fillMaxWidth().heightIn(max = messageHeight).verticalScroll(rememberScrollState()),
@@ -371,6 +373,7 @@ class MainActivity : ComponentActivity() {
                         if (tree == null) GlassAction(onClick = { chooseTree.launch(null) }) { Text("Elegir carpeta de emuladores") }
                         storageMessage?.let { Text(it) }
                         if (settings) SettingsDialog(false) { settings = false }
+                        sheetGame?.let { GameSheetHost(it, theme) }
                         if (lanMenuOpen) AlertDialog(shape = theme.shape, containerColor = theme.surface,
                             onDismissRequest = { lanMenuOpen = false },
                             title = { Text(if (wirelessMode) "Sala Unión · inalámbrico" else "Salas multijugador LAN") },
@@ -545,8 +548,55 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private fun selectLibrary(entry: LibraryGame, then: () -> Unit) {
+        val root = tree
+        importing = true
+        importError = null
+        romImportThread.execute {
+            val result = runCatching { library.open(entry, root) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                importing = false
+                result.onSuccess {
+                    rememberGame(it)
+                    then()
+                }.onFailure {
+                    AppLog.record("ERR", "Apertura de ${entry.name}", it)
+                    importError = it.message
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun GameSheetHost(entry: LibraryGame, theme: ConsoleThemeSpec) {
+        val root = tree
+        val art by produceState<ImageBitmap?>(null, entry, root, coversVersion) {
+            value = withContext(Dispatchers.IO) { runCatching { cover(entry, root, false)?.asImageBitmap() }.getOrNull() }
+        }
+        val ready = !importing && !managingCore && selection == null && pending == null
+        val close = { sheetGame = null }
+        com.multiemulan.ui.GameSheet(theme, com.multiemulan.ui.UiGame(entry.name, entry.console.toUi()), art,
+            actions = buildList {
+                add(SheetAction("Jugar", "▶", ready, UiSound.Start) { close(); openLibrary(entry) })
+                add(SheetAction("Crear sala LAN (anfitrión · P1)", "♟", ready) {
+                    close()
+                    selectLibrary(entry) { wirelessMode = false; startLan(true, null) }
+                })
+                add(SheetAction("Unirse a una sala LAN (P2)", "☍", ready) {
+                    close()
+                    selectLibrary(entry) { wirelessMode = false; browseLan() }
+                })
+                if (entry.console == Console.GBA) add(SheetAction("Unión inalámbrica (GBA)", "✦", ready) {
+                    close()
+                    selectLibrary(entry) { wirelessMenu() }
+                })
+            }, onDismiss = close)
+    }
+
     private var quick by mutableStateOf(false)
     private var settings by mutableStateOf(false)
+    private var sheetGame by mutableStateOf<LibraryGame?>(null)
     private var lanMenuOpen by mutableStateOf(false)
     private val profiles by lazy { Console.entries.associateWith { CoreProfile(it, lanPrefs) } }
     private var filter by mutableStateOf<Console?>(null)
@@ -654,27 +704,25 @@ class MainActivity : ComponentActivity() {
             if (options) SettingsDialog(true) { options = false }
             else {
                 val theme = consoleTheme(profile.console.takeIf { dynamicTheme })
-                AlertDialog(onDismissRequest = { menu(false) }, shape = theme.shape,
-                    containerColor = theme.surface.copy(alpha = .94f),
-                    title = { Text("Menú rápido · ${profile.console.label}") },
-                    text = {
-                        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
-                            if (flow.mode == GameMode.LAN) {
-                                Text(if (player == 1) "Conectado · Host · P1" else "Conectado · P2")
-                                Text(output.metrics, style = theme.label)
-                            }
-                            PanelAction(theme, "Continuar") { menu(false) }
-                            if (flow.mode == GameMode.LOCAL) {
-                                PanelAction(theme, "Guardar estado") { session?.requestState(false) }
-                                PanelAction(theme, "Cargar estado") { session?.requestState(true) }
-                                storageMessage?.let { Text(it) }
-                                PanelAction(theme, "Reiniciar") { flow.selected?.let { stopGame(); startLocal(it) } }
-                            }
-                            PanelAction(theme, "Ajustes") { options = true }
-                            PanelAction(theme, "Cambiar ROM") { stopLan(); stopGame(); selectRom.launch(arrayOf("*/*")) }
-                            PanelAction(theme, if (flow.mode == GameMode.LAN) "Desconectar y salir" else "Salir") { stopLan(); stopGame() }
+                com.multiemulan.ui.HomeMenu(theme, "Menú rápido · ${profile.console.label}",
+                    info = if (flow.mode == GameMode.LAN) {
+                        listOf(if (player == 1) "Conectado · Host · P1" else "Conectado · P2", output.metrics)
+                    } else emptyList(),
+                    note = if (flow.mode == GameMode.LOCAL) storageMessage else null,
+                    onDismiss = { menu(false) },
+                    actions = buildList {
+                        add(SheetAction("Continuar", "▶", sound = null) { menu(false) })
+                        if (flow.mode == GameMode.LOCAL) {
+                            add(SheetAction("Guardar estado", "⬇") { session?.requestState(false) })
+                            add(SheetAction("Cargar estado", "⬆") { session?.requestState(true) })
+                            add(SheetAction("Reiniciar", "↻") { flow.selected?.let { stopGame(); startLocal(it) } })
                         }
-                    }, confirmButton = {})
+                        add(SheetAction("Ajustes", "⚙") { options = true })
+                        add(SheetAction("Cambiar ROM", "▤") { stopLan(); stopGame(); selectRom.launch(arrayOf("*/*")) })
+                        add(SheetAction(if (flow.mode == GameMode.LAN) "Desconectar y salir" else "Salir", "⏏", sound = UiSound.Back) {
+                            stopLan(); stopGame()
+                        })
+                    })
             }
         }
     }

@@ -167,7 +167,7 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
         }
         if (state.settingsOpen) SettingsDialog(state, theme)
         if (state.padStep >= 0) PadConfigDialog(state, theme)
-        state.menuGame?.let { GameMenuDialog(state, theme, it) }
+        state.menuGame?.let { GameSheetDialog(state, theme, it) }
         if (state.coresOpen) CoresDialog(state, theme)
         state.lanStatus?.let { LanStatusDialog(state, theme, it) }
     }
@@ -354,21 +354,7 @@ private fun PlayScreen(state: DesktopState, theme: ConsoleThemeSpec) {
         state.status?.let {
             Text(it, color = Color.White, style = theme.label, modifier = Modifier.align(Alignment.TopStart).padding(8.dp))
         }
-        if (state.menuOpen) AlertDialog(
-            onDismissRequest = state::toggleMenu, shape = theme.shape,
-            containerColor = theme.surface.copy(alpha = .94f),
-            title = { Text("Menú rápido · ${state.playingConsole?.label.orEmpty()}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
-                    PanelAction(theme, "Continuar", state::toggleMenu)
-                    PanelAction(theme, "Pantalla completa (F11)", state::toggleFullscreen)
-                    PanelAction(theme, "Proporción · " + listOf("Nativa", "4:3", "3:2")[state.aspect], state::cycleAspect)
-                    PanelAction(theme, "Filtro · " + if (state.smooth) "Suave" else "Píxel", state::toggleSmooth)
-                    PanelAction(theme, "Salir al menú", state::stop)
-                }
-            },
-            confirmButton = {},
-        )
+        if (state.menuOpen) DesktopHomeMenu(state, theme)
     }
 }
 
