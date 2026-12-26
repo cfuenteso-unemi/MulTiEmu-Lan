@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+﻿# SPDX-License-Identifier: GPL-3.0-only
 <#
 .SYNOPSIS
   Compila multiemu_mgba_sio.dll (mGBA libretro con el cable virtual) para Windows y la copia a %APPDATA%\MulTiEmu-Lan\cores.
@@ -11,9 +11,10 @@
 [CmdletBinding()]
 param(
     [string]$MgbaSource = 'C:\dev\mgba',
-    [string]$Repo = (Split-Path -Parent $PSScriptRoot)
+    [string]$Repo = ''
 )
 $ErrorActionPreference = 'Stop'
+if (-not $Repo) { $Repo = Split-Path -Parent $PSScriptRoot }
 
 function First-Path($candidates) {
     foreach ($c in $candidates) {
@@ -92,3 +93,4 @@ $target = Join-Path $env:APPDATA 'MulTiEmu-Lan\cores'
 New-Item -ItemType Directory -Force -Path $target | Out-Null
 Copy-Item $dll.FullName (Join-Path $target 'multiemu_mgba_sio.dll') -Force
 Write-Host "Listo: $(Join-Path $target 'multiemu_mgba_sio.dll')" -ForegroundColor Green
+

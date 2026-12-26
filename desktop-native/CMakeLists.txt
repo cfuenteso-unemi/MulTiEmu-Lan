@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+﻿# SPDX-License-Identifier: GPL-3.0-only
 cmake_minimum_required(VERSION 3.22)
 project(MulTiEmuSioWindows LANGUAGES C CXX)
 
@@ -29,6 +29,8 @@ endif()
 add_subdirectory("${mgba_source}" mgba)
 get_target_property(retro_sources mgba_libretro SOURCES)
 list(REMOVE_ITEM retro_sources "${retro_dir}/libretro.c")
+# vfs-w32.c needs mGBA directory support, which this build leaves off.
+list(FILTER retro_sources EXCLUDE REGEX "vfs-w32\\.c$")
 set_property(TARGET mgba_libretro PROPERTY SOURCES "${retro_sources}")
 target_sources(mgba_libretro PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../app/src/main/cpp/mgba_sio_jni.c")
 target_include_directories(mgba_libretro PRIVATE "${retro_dir}" "${JNI_INCLUDE_DIR}")
@@ -40,3 +42,4 @@ endif()
 # libretro.h marks its own functions dllexport, which stops MinGW from exporting the rest. The JNI entry points need it.
 target_link_options(mgba_libretro PRIVATE -static -static-libgcc -Wl,--export-all-symbols)
 set_target_properties(mgba_libretro PROPERTIES PREFIX "" OUTPUT_NAME "multiemu_mgba_sio")
+
