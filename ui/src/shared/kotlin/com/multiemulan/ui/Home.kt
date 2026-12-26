@@ -42,7 +42,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** A game as the shared screens see it. Each app maps its own library entry to this. */
-data class UiGame(val title: String, val console: UiConsole)
+data class UiGame(val title: String, val console: UiConsole) {
+    /** Same key in every screen: console and title. */
+    val key: String get() = "${console.name}/$title"
+}
 
 data class DockItem(
     val label: String,
@@ -109,6 +112,7 @@ fun ConsoleTabs(theme: ConsoleThemeSpec, selected: UiConsole?, counts: Map<UiCon
 /** Game tile: cover, title and console badge. It grows when it has the focus (keyboard, gamepad or D-pad). */
 @Composable
 fun GameTile(theme: ConsoleThemeSpec, game: UiGame, cover: ImageBitmap?, enabled: Boolean,
+    favorite: Boolean = false, onFavorite: (() -> Unit)? = null,
     sound: UiSound = UiSound.Confirm, onClick: () -> Unit) {
     val shape = theme.shape
     var focused by remember { mutableStateOf(false) }
@@ -129,7 +133,13 @@ fun GameTile(theme: ConsoleThemeSpec, game: UiGame, cover: ImageBitmap?, enabled
             else Text(game.console.label, color = theme.accent, style = theme.label)
             Text(game.console.label, Modifier.align(Alignment.TopStart)
                 .background(consoleAccent(game.console), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-                color = Color.White, fontSize = 10.sp)
+                                color = Color.White, fontSize = 10.sp)
+            if (onFavorite != null) Text(if (favorite) "★" else "☆", Modifier.align(Alignment.TopEnd)
+                .clickable {
+                    UiSounds.move()
+                    onFavorite()
+                }.padding(4.dp),
+                color = if (favorite) Color(0xFFFFB300) else theme.accent.copy(alpha = .7f), fontSize = 18.sp)
         }
         Text(game.title, color = Ink, style = theme.label, minLines = 2, maxLines = 2,
             textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)

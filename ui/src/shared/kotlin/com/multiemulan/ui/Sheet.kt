@@ -103,8 +103,13 @@ fun GameSheet(theme: ConsoleThemeSpec, game: UiGame, cover: ImageBitmap?, notes:
             }
         }
         notes.forEach { Text(it, color = Ink, style = theme.label) }
+        LibraryUi.meta.summary(game.key)?.let { Text(it, color = Ink, style = theme.label) }
         extra()
         ActionList(theme, actions)
+        val favorite = LibraryUi.meta.get(game.key).favorite
+        SheetButton(theme, SheetAction(if (favorite) "Quitar de favoritos" else "Añadir a favoritos", if (favorite) "★" else "☆") {
+            LibraryUi.meta.toggleFavorite(game.key)
+        })
         SheetButton(theme, SheetAction("Cerrar", "✕", sound = UiSound.Back, onClick = onDismiss))
     }
 }

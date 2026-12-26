@@ -60,6 +60,10 @@ import kotlin.math.roundToInt
 
 fun main() = application {
     remember { DesktopSounds.start() }
+    remember {
+        com.multiemulan.ui.LibraryUi.meta = com.multiemulan.ui.LibraryMeta(
+            { DesktopSettings.get("meta.$it").ifEmpty { null } }, { key, value -> DesktopSettings.set("meta.$key", value) })
+    }
     val state = remember { DesktopState() }
     Window(
         onCloseRequest = {
@@ -108,7 +112,8 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
     val ready = !state.busy
     val active = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(active) { if (active) state.refreshLibrary() }
-    val shown = state.games.filter { state.filter == null || it.console == state.filter }
+    val shown = com.multiemulan.ui.arrangeLibrary(state.games.filter { state.filter == null || it.console == state.filter },
+        { "${it.console.name}/${it.file.nameWithoutExtension}" }, { it.file.nameWithoutExtension })
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Waves(theme)
         Column(Modifier.fillMaxSize()) {

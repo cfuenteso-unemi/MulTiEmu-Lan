@@ -20,6 +20,8 @@ import com.multiemulan.shared.NesButton.R
 import com.multiemulan.ui.ConsoleTabs
 import com.multiemulan.ui.DockItem
 import com.multiemulan.ui.GameTile
+import com.multiemulan.ui.LibraryTools
+import com.multiemulan.ui.LibraryUi
 import com.multiemulan.ui.HomeTopBar
 import com.multiemulan.ui.UiConsole
 import com.multiemulan.ui.UiGame
@@ -83,12 +85,16 @@ internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: Lis
             GlassAction(cores, enabled = ready) { Text("Cores") }
         }
         ConsoleTabs(theme, filter?.toUi(), counts) { change(it.toConsole()) }
+        LibraryTools(theme)
     }
 }
 
 @Composable
-internal fun LibraryCard(theme: ConsoleThemeSpec, game: LibraryGame, cover: ImageBitmap?, ready: Boolean, play: () -> Unit) =
-    GameTile(theme, UiGame(game.name, game.console.toUi()), cover, ready, UiSound.Start, play)
+internal fun LibraryCard(theme: ConsoleThemeSpec, game: LibraryGame, cover: ImageBitmap?, ready: Boolean, play: () -> Unit) {
+    val ui = UiGame(game.name, game.console.toUi())
+    GameTile(theme, ui, cover, ready, favorite = LibraryUi.meta.get(ui.key).favorite,
+        onFavorite = { LibraryUi.meta.toggleFavorite(ui.key) }, sound = UiSound.Start, onClick = play)
+}
 
 @Composable
 internal fun HomeDock(theme: ConsoleThemeSpec, ready: Boolean, lan: () -> Unit, pick: () -> Unit, ip: () -> Unit, settings: () -> Unit,

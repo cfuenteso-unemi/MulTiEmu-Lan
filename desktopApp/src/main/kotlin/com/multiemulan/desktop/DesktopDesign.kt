@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.dp
 import com.multiemulan.shared.Console
 import com.multiemulan.ui.ConsoleTabs
 import com.multiemulan.ui.GameTile
+import com.multiemulan.ui.LibraryTools
+import com.multiemulan.ui.LibraryUi
 import com.multiemulan.ui.HomeTopBar
 import com.multiemulan.ui.UiConsole
 import com.multiemulan.ui.UiGame
@@ -54,12 +56,16 @@ internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: Lis
             GlassAction(folder) { Text("Carpeta") }
         }
         ConsoleTabs(theme, filter?.toUi(), counts) { change(it.toConsole()) }
+        LibraryTools(theme)
     }
 }
 
 @Composable
-internal fun LibraryCard(theme: ConsoleThemeSpec, game: LibraryGame, cover: ImageBitmap?, ready: Boolean, play: () -> Unit) =
-    GameTile(theme, UiGame(game.file.nameWithoutExtension, game.console.toUi()), cover, ready, onClick = play)
+internal fun LibraryCard(theme: ConsoleThemeSpec, game: LibraryGame, cover: ImageBitmap?, ready: Boolean, play: () -> Unit) {
+    val ui = UiGame(game.file.nameWithoutExtension, game.console.toUi())
+    GameTile(theme, ui, cover, ready, favorite = LibraryUi.meta.get(ui.key).favorite,
+        onFavorite = { LibraryUi.meta.toggleFavorite(ui.key) }, onClick = play)
+}
 
 @Composable
 internal fun HomeDock(theme: ConsoleThemeSpec, items: List<DockItem>) = WiiDock(theme, items)

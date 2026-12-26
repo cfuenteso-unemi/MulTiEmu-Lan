@@ -86,6 +86,8 @@ class DesktopState {
     var browsing by mutableStateOf(false)
     var roomsWireless by mutableStateOf(false)
 
+    private var playKey: String? = null
+    private var playStartedAt = 0L
     @Volatile private var session: DesktopSession? = null
     @Volatile private var pendingSocket: DesktopSocket? = null
     @Volatile private var pendingServer: ServerSocket? = null
@@ -245,11 +247,13 @@ class DesktopState {
                 playing = false
                 menuOpen = false
                 frame = null
+                trackStop()
                 status = failure?.let { networkMessage(it) }
             }
         }
         session = next
         playingConsole = console
+        trackStart(rom, console)
         localGame = lockstep == null && multiPak == null && radio == null
         next.setButtons(pressed.toSet() + pad)
         playing = true
@@ -416,6 +420,7 @@ class DesktopState {
     }
 
     fun stop() {
+        trackStop()
         val current = session
         session = null
         playing = false
@@ -449,6 +454,20 @@ class DesktopState {
             Thread.sleep(2500)
             if (status == message) status = null
         }
+    }
+
+    private fun trackStart(rom: File, console: Console) {
+        trackStop()
+        val key = "${console.name}/${rom.nameWithoutExtension}"
+        playKey = key
+        playStartedAt = System.currentTimeMillis()
+        com.multiemulan.ui.LibraryUi.meta.started(key)
+    }
+
+    private fun trackStop() {
+        val key = playKey ?: return
+        playKey = null
+        com.multiemulan.ui.LibraryUi.meta.addSeconds(key, (System.currentTimeMillis() - playStartedAt) / 1000)
     }
 
     fun releaseKeys() {

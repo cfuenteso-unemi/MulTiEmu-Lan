@@ -317,6 +317,8 @@ class MainActivity : ComponentActivity() {
         AppLog.record("APP", "Inicio v${info.versionName} ($code)")
         dynamicTheme = lanPrefs.getBoolean("dynamicTheme", true)
         downloadArt = lanPrefs.getBoolean("downloadArt", true)
+        com.multiemulan.ui.LibraryUi.meta = com.multiemulan.ui.LibraryMeta(
+            { lanPrefs.getString("meta.$it", null) }, { key, value -> lanPrefs.edit().putString("meta.$key", value).apply() })
         com.multiemulan.ui.UiSounds.enabled = lanPrefs.getBoolean("uiSounds", true)
         com.multiemulan.ui.UiSounds.volume = lanPrefs.getFloat("uiSoundsVolume", .7f)
         com.multiemulan.ui.UiSounds.onChanged = {
@@ -357,7 +359,8 @@ class MainActivity : ComponentActivity() {
                     val pick = { selectRom.launch(arrayOf("*/*")) }
                     val location = tree
                     val messageHeight = maxHeight * .25f
-                    val games = libraryGames.filter { filter == null || it.console == filter }
+                    val games = com.multiemulan.ui.arrangeLibrary(libraryGames.filter { filter == null || it.console == filter },
+                        { "${it.console.name}/${it.name}" }, { it.name })
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                         LibraryHeader(theme, filter, libraryGames, lanMenuOpen || showRooms || lanStatus != null || flow.mode == GameMode.LAN, ready, downloading, ::setLibraryFilter,
                             { showCores = true }, { downloadCovers(games) }, unionLabel = wirelessMode)
@@ -682,6 +685,24 @@ class MainActivity : ComponentActivity() {
             }))
         }
         SettingsPanel(theme, "Ajustes · ${profile.console.label}", store, categories, dismiss)
+    }
+
+    private var playKey: String? = null
+    private var playStartedAt = 0L
+
+    private fun trackStart() {
+        trackStop()
+        val selected = flow.selected ?: return
+        val key = "${selected.core.console.name}/${selected.name}"
+        playKey = key
+        playStartedAt = System.currentTimeMillis()
+        com.multiemulan.ui.LibraryUi.meta.started(key)
+    }
+
+    private fun trackStop() {
+        val key = playKey ?: return
+        playKey = null
+        com.multiemulan.ui.LibraryUi.meta.addSeconds(key, (System.currentTimeMillis() - playStartedAt) / 1000)
     }
 
     private var quick by mutableStateOf(false)
@@ -1102,6 +1123,7 @@ class MainActivity : ComponentActivity() {
         fun showGame() {
             AppLog.record("LAN", "Inicio P$player · ${socket.peerEndpoint} · ${selected.name}")
             flow = flow.connected()
+            trackStart()
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             lanStatus = sioRtt?.let { "SIO activo · RTT $it ms" } ?: radio?.let { "Unión inalámbrica · P$player" }
             game = output
@@ -1190,6 +1212,7 @@ class MainActivity : ComponentActivity() {
         session = null
         game = null
         pressed.clear()
+        trackStop()
         flow = flow.exit()
     }
 
@@ -1211,6 +1234,7 @@ class MainActivity : ComponentActivity() {
         lanError = null
         AppLog.record("ROM", "Inicio local · ${selected.core.console.label} · ${selected.name}")
         flow = flow.start(GameMode.LOCAL)
+        trackStart()
         val output = GameOutput(profiles.getValue(selected.core.console)) {}
         game = output
         session = FceummSession(applicationContext, output, !resumed, { selected.file },
