@@ -33,6 +33,9 @@ object UiPrefs {
     /** 0 normal, 1 large, 2 extra large. */
     var fontLevel by mutableStateOf(0)
     var reduceMotion by mutableStateOf(false)
+
+    /** 0 waves, 1 pearl, 2 sky. */
+    var wallpaper by mutableStateOf(0)
     var onChanged: () -> Unit = {}
 
     val fontScale: Float get() = when (fontLevel) {

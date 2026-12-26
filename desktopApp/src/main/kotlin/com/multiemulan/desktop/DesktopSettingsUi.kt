@@ -26,6 +26,7 @@ internal fun SettingsDialog(state: DesktopState, theme: ConsoleThemeSpec) {
                     Switch(state.downloadArt, state::chooseDownloadArt)
                 }
             },
+            CustomItem { com.multiemulan.ui.WallpaperSettings(theme) },
             CustomItem { SoundSettings() },
             ActionItem("Limpiar caché de portadas", "⌫") { state.clearCovers() },
         )),

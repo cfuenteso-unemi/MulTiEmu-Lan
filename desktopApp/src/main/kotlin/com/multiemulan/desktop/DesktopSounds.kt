@@ -22,9 +22,11 @@ object DesktopSounds : UiSoundOutput {
         }
         com.multiemulan.ui.UiPrefs.fontLevel = DesktopSettings.get("fontLevel", "0").toIntOrNull()?.coerceIn(0, 2) ?: 0
         com.multiemulan.ui.UiPrefs.reduceMotion = DesktopSettings.get("reduceMotion") == "true"
+        com.multiemulan.ui.UiPrefs.wallpaper = DesktopSettings.get("wallpaper", "0").toIntOrNull()?.coerceIn(0, 2) ?: 0
         com.multiemulan.ui.UiPrefs.onChanged = {
             DesktopSettings.set("fontLevel", com.multiemulan.ui.UiPrefs.fontLevel.toString())
             DesktopSettings.set("reduceMotion", com.multiemulan.ui.UiPrefs.reduceMotion.toString())
+            DesktopSettings.set("wallpaper", com.multiemulan.ui.UiPrefs.wallpaper.toString())
         }
         DesktopPower.start()
         if (DesktopInstance.number == 1) UiSounds.install(this)

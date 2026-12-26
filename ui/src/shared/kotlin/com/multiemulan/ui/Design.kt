@@ -44,7 +44,7 @@ private val glass = Brush.verticalGradient(listOf(Color.White, Color.White, pear
 
 /** Animated gradient with three slow waves, tinted by the console theme. */
 @Composable
-fun Waves(theme: ConsoleThemeSpec) {
+fun WavesBackground(theme: ConsoleThemeSpec) {
     val phase = rememberInfiniteTransition(label = "Ondas").animateFloat(
         0f, (2 * PI).toFloat(), infiniteRepeatable(tween(12000, easing = LinearEasing)), label = "Fase")
     val layers = remember { floatArrayOf(.25f, .48f, .68f) }

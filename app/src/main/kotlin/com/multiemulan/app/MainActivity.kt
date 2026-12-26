@@ -319,9 +319,11 @@ class MainActivity : ComponentActivity() {
         downloadArt = lanPrefs.getBoolean("downloadArt", true)
         com.multiemulan.ui.UiPrefs.fontLevel = lanPrefs.getInt("fontLevel", 0).coerceIn(0, 2)
         com.multiemulan.ui.UiPrefs.reduceMotion = lanPrefs.getBoolean("reduceMotion", false)
+        com.multiemulan.ui.UiPrefs.wallpaper = lanPrefs.getInt("wallpaper", 0).coerceIn(0, 2)
         com.multiemulan.ui.UiPrefs.onChanged = {
             lanPrefs.edit().putInt("fontLevel", com.multiemulan.ui.UiPrefs.fontLevel)
-                .putBoolean("reduceMotion", com.multiemulan.ui.UiPrefs.reduceMotion).apply()
+                .putBoolean("reduceMotion", com.multiemulan.ui.UiPrefs.reduceMotion)
+                .putInt("wallpaper", com.multiemulan.ui.UiPrefs.wallpaper).apply()
         }
         welcome = !lanPrefs.getBoolean("welcomeDone", false) && tree == null
         watchBattery()
@@ -653,6 +655,7 @@ class MainActivity : ComponentActivity() {
                         Switch(metrics, { UiSounds.toggle(); metrics = it })
                     }
                 })
+                add(CustomItem { com.multiemulan.ui.WallpaperSettings(theme) })
                 add(CustomItem { com.multiemulan.ui.SoundSettings() })
             }))
             add(SettingsCategory("Video", "▭", listOf(
