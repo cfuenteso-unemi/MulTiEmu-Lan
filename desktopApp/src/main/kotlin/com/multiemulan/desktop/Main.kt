@@ -59,6 +59,7 @@ import javax.swing.JFileChooser
 import kotlin.math.roundToInt
 
 fun main() = application {
+    remember { DesktopSounds.start() }
     val state = remember { DesktopState() }
     Window(
         onCloseRequest = {
@@ -329,6 +330,7 @@ private fun SettingsDialog(state: DesktopState, theme: ConsoleThemeSpec) {
                 Pill("Proporción · " + listOf("Nativa", "4:3", "3:2")[state.aspect], state::cycleAspect)
                 Pill("Filtro · " + if (state.smooth) "Suave" else "Píxel", state::toggleSmooth)
                 Pill("Limpiar caché de portadas", state::clearCovers)
+                com.multiemulan.ui.SoundSettings()
                 Text("Carpeta: ${state.root ?: "sin configurar"}", style = theme.label)
                 Text("Mando: ${state.padStatus}", style = theme.label)
                 Pill("Configurar mando") { state.startPadConfig() }

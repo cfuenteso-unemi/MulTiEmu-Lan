@@ -68,11 +68,11 @@ fun Waves(theme: ConsoleThemeSpec) {
 
 @Composable
 fun GlassAction(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    content: @Composable RowScope.() -> Unit) {
+    sound: UiSound = UiSound.Confirm, content: @Composable RowScope.() -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Row(modifier.padding(2.dp).onFocusChanged { focused = it.isFocused }.clip(CircleShape)
         .background(glass).border(1.dp, if (focused) Cyan else pearl, CircleShape)
-        .clickable(enabled = enabled, onClick = onClick).alpha(if (enabled) 1f else .45f)
+        .clickable(enabled = enabled, onClick = { UiSounds.play(sound); onClick() }).alpha(if (enabled) 1f else .45f)
         .padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically, content = content)
 }
@@ -80,12 +80,12 @@ fun GlassAction(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boo
 @Composable
 fun Pill(label: String, click: () -> Unit) {
     Box(Modifier.clip(CircleShape).background(glass).border(2.dp, Cyan, CircleShape)
-        .clickable(onClick = click).padding(horizontal = 16.dp, vertical = 10.dp)) { Text(label, color = Ink) }
+        .clickable(onClick = { UiSounds.play(UiSounds.forLabel(label)); click() }).padding(horizontal = 16.dp, vertical = 10.dp)) { Text(label, color = Ink) }
 }
 
 @Composable
 fun PanelAction(theme: ConsoleThemeSpec, label: String, click: () -> Unit) {
-    Surface(onClick = click, modifier = Modifier.fillMaxWidth(), shape = theme.shape,
+    Surface(onClick = { UiSounds.play(UiSounds.forLabel(label)); click() }, modifier = Modifier.fillMaxWidth(), shape = theme.shape,
         color = theme.middle.copy(alpha = .55f), contentColor = Ink) {
         Text(label, Modifier.padding(14.dp), style = theme.label)
     }

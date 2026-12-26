@@ -152,6 +152,7 @@ class DesktopState {
     }
 
     fun chooseDownloadArt(value: Boolean) {
+        com.multiemulan.ui.UiSounds.toggle()
         downloadArt = value
         DesktopSettings.set("downloadArt", value.toString())
         coversVersion++
@@ -227,6 +228,7 @@ class DesktopState {
                 val rom = if (copy) DesktopLibrary.keep(source).file.also { refreshLibrary() } else source
                 begin(rom, console, core, null)
             } catch (error: Exception) {
+                com.multiemulan.ui.UiSounds.error()
                 status = "Error: ${error.message ?: error.javaClass.simpleName}"
             } finally {
                 busy = false
@@ -422,6 +424,7 @@ class DesktopState {
 
     fun toggleMenu() {
         menuOpen = !menuOpen
+        com.multiemulan.ui.UiSounds.menu(menuOpen)
         pressed.clear()
         session?.setButtons(emptySet())
         session?.paused = menuOpen

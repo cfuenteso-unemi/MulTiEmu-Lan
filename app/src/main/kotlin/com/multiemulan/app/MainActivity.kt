@@ -204,6 +204,7 @@ class MainActivity : ComponentActivity() {
                     startLocal(it)
                 }.onFailure {
                     AppLog.record("ERR", "Apertura de ${entry.name}", it)
+                    com.multiemulan.ui.UiSounds.error()
                     importError = it.message
                 }
             }
@@ -304,6 +305,13 @@ class MainActivity : ComponentActivity() {
         AppLog.record("APP", "Inicio v${info.versionName} ($code)")
         dynamicTheme = lanPrefs.getBoolean("dynamicTheme", true)
         downloadArt = lanPrefs.getBoolean("downloadArt", true)
+        com.multiemulan.ui.UiSounds.enabled = lanPrefs.getBoolean("uiSounds", true)
+        com.multiemulan.ui.UiSounds.volume = lanPrefs.getFloat("uiSoundsVolume", .7f)
+        com.multiemulan.ui.UiSounds.onChanged = {
+            lanPrefs.edit().putBoolean("uiSounds", com.multiemulan.ui.UiSounds.enabled)
+                .putFloat("uiSoundsVolume", com.multiemulan.ui.UiSounds.volume).apply()
+        }
+        com.multiemulan.ui.UiSounds.install(AndroidUiSounds(applicationContext))
         val activeExtension = lanPrefs.getString("activeExtension", "nes")
         savedGame("active", activeExtension, lanPrefs.getString("activeName", null))?.let {
             flow = flow.select(it)
@@ -388,7 +396,7 @@ class MainActivity : ComponentActivity() {
                                     }) { Text("Aceptar y descargar") }
                                 },
                                 dismissButton = {
-                                    GlassAction(onClick = { confirmCore = null }) { Text("Cancelar") }
+                                    GlassAction(onClick = { confirmCore = null }, sound = com.multiemulan.ui.UiSound.Back) { Text("Cancelar") }
                                 },
                             )
                         }
@@ -452,7 +460,7 @@ class MainActivity : ComponentActivity() {
                                     ) { Text("Unirse por IP") }
                                 },
                                 dismissButton = {
-                                    GlassAction(onClick = ::stopBrowsing) { Text("Cerrar") }
+                                    GlassAction(onClick = ::stopBrowsing, sound = com.multiemulan.ui.UiSound.Back) { Text("Cerrar") }
                                 },
                             )
                         }
@@ -473,7 +481,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 confirmButton = {
-                                    GlassAction(onClick = ::discardSelection) { Text("Cancelar") }
+                                    GlassAction(onClick = ::discardSelection, sound = com.multiemulan.ui.UiSound.Back) { Text("Cancelar") }
                                 },
                             )
                         }
@@ -533,7 +541,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             },
-            confirmButton = { GlassAction(onClick = { showCores = false }) { Text("Cerrar") } },
+            confirmButton = { GlassAction(onClick = { showCores = false }, sound = com.multiemulan.ui.UiSound.Back) { Text("Cerrar") } },
         )
     }
 
@@ -577,6 +585,7 @@ class MainActivity : ComponentActivity() {
 
     private fun menu(open: Boolean) {
         AppLog.record("UI", if (open) "Abre menú rápido" else "Cierra menú rápido")
+        com.multiemulan.ui.UiSounds.menu(open)
         clearInputs()
         quick = open
         if (flow.mode == GameMode.LOCAL) session?.setPaused(open || !resumed)
@@ -678,7 +687,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun PanelAction(theme: ConsoleThemeSpec, label: String, click: () -> Unit) {
-        Surface(onClick = click, modifier = Modifier.fillMaxWidth(), shape = theme.shape,
+        Surface(onClick = { com.multiemulan.ui.UiSounds.play(com.multiemulan.ui.UiSounds.forLabel(label)); click() }, modifier = Modifier.fillMaxWidth(), shape = theme.shape,
             color = theme.middle.copy(alpha = .55f), contentColor = Ink) {
             Text(label, Modifier.padding(14.dp), style = theme.label)
         }
@@ -707,6 +716,7 @@ class MainActivity : ComponentActivity() {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Tema dinámico por consola", Modifier.weight(1f))
                         Switch(dynamicTheme, {
+                            com.multiemulan.ui.UiSounds.toggle()
                             dynamicTheme = it
                             lanPrefs.edit().putBoolean("dynamicTheme", it).apply()
                         })
@@ -715,6 +725,7 @@ class MainActivity : ComponentActivity() {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Descargar portadas", Modifier.weight(1f))
                             Switch(downloadArt, {
+                                com.multiemulan.ui.UiSounds.toggle()
                                 downloadArt = it
                                 suppressDownload = false
                                 lanPrefs.edit().putBoolean("downloadArt", it).apply()
@@ -724,8 +735,9 @@ class MainActivity : ComponentActivity() {
                     }
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Text("Ver métricas", Modifier.weight(1f))
-                        Switch(metrics, { metrics = it })
+                        Switch(metrics, { com.multiemulan.ui.UiSounds.toggle(); metrics = it })
                     }
+                    com.multiemulan.ui.SoundSettings()
                     SettingsHeading("Controles", theme)
                     Text("Opacidad de controles · ${profile.value("opacity", 78)} %")
                     Slider(profile.value("opacity", 78).toFloat(), { profile.set("opacity", it.roundToInt()) }, valueRange=20f..100f)
@@ -733,7 +745,7 @@ class MainActivity : ComponentActivity() {
                     Slider(profile.value("size", 100).toFloat(), { profile.set("size", it.roundToInt()) }, valueRange=65f..125f)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Vibración háptica", Modifier.weight(1f))
-                        Switch(profile.value("haptics") == 1, { profile.set("haptics", if (it) 1 else 0) })
+                        Switch(profile.value("haptics") == 1, { com.multiemulan.ui.UiSounds.toggle(); profile.set("haptics", if (it) 1 else 0) })
                     }
                     ProfileChoice(profile, "swap", "Teclas J/K", listOf("B/A", "A/B"))
                     SettingsHeading("Audio y Video", theme)

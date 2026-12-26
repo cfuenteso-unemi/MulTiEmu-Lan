@@ -28,7 +28,8 @@ internal fun Waves(theme: ConsoleThemeSpec) = com.multiemulan.ui.Waves(theme)
 
 @Composable
 internal fun GlassAction(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    content: @Composable RowScope.() -> Unit) = com.multiemulan.ui.GlassAction(onClick, modifier, enabled, content)
+    sound: com.multiemulan.ui.UiSound = com.multiemulan.ui.UiSound.Confirm,
+    content: @Composable RowScope.() -> Unit) = com.multiemulan.ui.GlassAction(onClick, modifier, enabled, sound, content)
 
 @Composable
 internal fun Pill(label: String, click: () -> Unit) = com.multiemulan.ui.Pill(label, click)
@@ -78,6 +79,7 @@ internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: Lis
                     listOf(null, Console.GBA, Console.SNES, Console.NES).forEach { console ->
                         DropdownMenuItem(text = { Text("${console?.label ?: "Todas"} · ${count(console)}") }, onClick = {
                             expanded = false
+                            com.multiemulan.ui.UiSounds.move()
                             change(console)
                         })
                     }
@@ -98,7 +100,7 @@ internal fun LibraryCard(theme: ConsoleThemeSpec, game: LibraryGame, cover: Imag
     val shape = theme.shape
     Column(Modifier.fillMaxWidth().aspectRatio(1f).padding(4.dp).shadow(3.dp, shape)
         .clip(shape).background(theme.surface)
-        .clickable(enabled = ready, onClick = play).padding(8.dp),
+        .clickable(enabled = ready, onClick = { com.multiemulan.ui.UiSounds.play(com.multiemulan.ui.UiSound.Start); play() }).padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             if (cover != null) Image(cover, null, Modifier.fillMaxSize())
@@ -116,7 +118,7 @@ internal fun HomeDock(theme: ConsoleThemeSpec, ready: Boolean, lan: () -> Unit, 
             .background(theme.surface.copy(alpha = .82f)).border(1.dp, theme.accent.copy(alpha = .35f), theme.shape)) {
             (listOf(Triple("Salas", "♟", lan)) + listOfNotNull(union?.let { Triple("Unión", "✦", it) }) + listOf(Triple("ROMs", "▤", pick),
                 Triple("Red / IP", "◎", ip), Triple("Ajustes", "⚙", settings))).forEach { (label, icon, action) ->
-                Column(Modifier.weight(1f).clickable(enabled = ready, onClick = action).padding(vertical = 4.dp),
+                Column(Modifier.weight(1f).clickable(enabled = ready, onClick = { com.multiemulan.ui.UiSounds.play(com.multiemulan.ui.UiSound.Open); action() }).padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(icon, color = theme.accent, fontSize = 22.sp)
                     Text(label, color = Ink, style = theme.label)
