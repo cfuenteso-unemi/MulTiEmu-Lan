@@ -58,6 +58,8 @@ class AudioOut private constructor(private val line: SourceDataLine, private val
 
         fun open(sourceRate: Int): AudioOut? {
             if (sourceRate !in 4000..192000) return null
+            // The second test window runs on the same PC, and two copies of the same music a few ms apart sound like a bad radio.
+            if (DesktopInstance.number > 1) return null
             return try {
                 val format = AudioFormat(OUT_RATE.toFloat(), 16, 2, true, false)
                 val line = AudioSystem.getSourceDataLine(format)
