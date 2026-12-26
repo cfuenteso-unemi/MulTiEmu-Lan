@@ -1251,6 +1251,8 @@ private class GameOutput(
     private var previousLeft = 0
     private var previousRight = 0
     private var havePreviousPcm = false
+    private var nudge = 0.0
+    private val adaptive = keepCoreRunning && profile.console == Console.GBA
 
     override fun onAudioStart(sampleRate: Int) {
         val channels = AudioFormat.CHANNEL_OUT_STEREO
@@ -1291,11 +1293,15 @@ private class GameOutput(
         windowPcm += frames
         val queue = playback ?: return
         if (profile.value("mute") == 1) return
-        if (sourceRate == outputRate) {
+        if (sourceRate == outputRate && !adaptive) {
             queue.enqueue(samples, frames * 2)
             return
         }
-        val required = ((remainder + frames.toLong() * outputRate) / sourceRate).toInt() * 2
+        // LAN GBA keeps the core running, so nothing else holds the queue at its length. Stretch or squeeze the audio
+        // by at most 0.5 % to keep it near the target instead of letting it grow into delay or run dry into clicks.
+        if (adaptive) nudge = nextNudge(queue.bufferMs, nudge)
+        val step = (outputRate * (1.0 - nudge)).toLong()
+        val required = ((remainder + frames.toLong() * step) / sourceRate).toInt() * 2 + 4
         if (converted.size < required) converted = ShortArray(required)
         var index = 0
         for (frame in 0 until frames) {
@@ -1306,13 +1312,13 @@ private class GameOutput(
                 previousRight = right.toInt()
                 havePreviousPcm = true
             }
-            remainder += outputRate
+            remainder += step
             while (remainder >= sourceRate) {
                 remainder -= sourceRate
                 if (keepCoreRunning || profile.console == Console.GBA) {
-                    val gain = outputRate - remainder
-                    converted[index++] = (previousLeft + (left - previousLeft) * gain / outputRate).toShort()
-                    converted[index++] = (previousRight + (right - previousRight) * gain / outputRate).toShort()
+                    val gain = step - remainder
+                    converted[index++] = (previousLeft + (left - previousLeft) * gain / step).toShort()
+                    converted[index++] = (previousRight + (right - previousRight) * gain / step).toShort()
                 } else {
                     converted[index++] = left
                     converted[index++] = right
