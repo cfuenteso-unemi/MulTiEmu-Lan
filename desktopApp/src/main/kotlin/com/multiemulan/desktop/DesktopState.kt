@@ -20,6 +20,7 @@ import com.multiemulan.shared.lan.core.LanPeerDisconnected
 import com.multiemulan.shared.lan.core.LanProtocolException
 import com.multiemulan.shared.lan.gba.GbaLink
 import com.multiemulan.shared.lan.gba.GbaMultiPak
+import com.multiemulan.shared.lan.gba.GbaWireless
 import com.multiemulan.shared.lan.snes.NesLockstep
 import java.io.File
 import java.net.ConnectException
@@ -82,6 +83,7 @@ class DesktopState {
     var coreMessage by mutableStateOf<String?>(null)
     var rooms by mutableStateOf(emptyList<DesktopRoom>())
     var browsing by mutableStateOf(false)
+    var roomsWireless by mutableStateOf(false)
 
     @Volatile private var session: DesktopSession? = null
     @Volatile private var pendingSocket: DesktopSocket? = null
@@ -232,9 +234,9 @@ class DesktopState {
         }
     }
 
-    private fun begin(rom: File, console: Console, core: File, lockstep: NesLockstep?, multiPak: GbaMultiPak? = null) {
+    private fun begin(rom: File, console: Console, core: File, lockstep: NesLockstep?, multiPak: GbaMultiPak? = null, radio: GbaWireless? = null) {
         lateinit var next: DesktopSession
-        next = DesktopSession(console, core, rom, lockstep, multiPak, { frame = it }, { status = it }) { failure ->
+        next = DesktopSession(console, core, rom, lockstep, multiPak, radio, { frame = it }, { status = it }) { failure ->
             if (session === next) {
                 session = null
                 playing = false
@@ -252,12 +254,16 @@ class DesktopState {
     }
 
     /** NES and SNES by IP. The host listens on the LAN port and is P1; the guest connects and is P2. */
-    fun startLan(game: LibraryGame, isHost: Boolean, address: String) {
+    fun startLan(game: LibraryGame, isHost: Boolean, address: String, wireless: Boolean = false) {
         if (root == null) {
             status = "Configura tu carpeta primero."
             return
         }
-        if (game.console == Console.GBA && !DesktopCores.bridgeAvailable()) {
+        if (wireless && !DesktopCores.gpspAvailable()) {
+            status = "Falta el puente inalámbrico de GBA (multiemu_gpsp_rfu.dll). Compílalo con desktop-native/build-gpsp-bridge.ps1."
+            return
+        }
+        if (game.console == Console.GBA && !wireless && !DesktopCores.bridgeAvailable()) {
             status = "Falta el puente de cable de GBA (multiemu_mgba_sio.dll). Compílalo con desktop-native/build-gba-bridge.ps1."
             return
         }
@@ -276,14 +282,14 @@ class DesktopState {
         pendingSocket = socket
         thread(name = "LAN connect", isDaemon = true) {
             try {
-                val core = if (game.console == Console.GBA) DesktopCores.bridge() else DesktopCores.ensure(game.console) { lanStatus = it }
+                val core = if (wireless) DesktopCores.gpsp() else if (game.console == Console.GBA) DesktopCores.bridge() else DesktopCores.ensure(game.console) { lanStatus = it }
                 if (isHost) {
                     val listener = openRoomServer()
                     pendingServer = listener
                     val announce = DesktopDiscovery()
                     advertiser = announce
                     thread(name = "mDNS advertise", isDaemon = true) {
-                        runCatching { announce.advertise(game.console, game.file.nameWithoutExtension) }
+                        runCatching { announce.advertise(game.console, game.file.nameWithoutExtension, wireless) }
                     }
                     lanStatus = "${game.console.label} · IP del anfitrión: ${lanAddresses().ifBlank { "sin IPv4 local" }} " +
                         "· Esperando jugador 2…"
@@ -298,7 +304,10 @@ class DesktopState {
                     socket.close()
                     return@thread
                 }
-                if (game.console == Console.GBA) {
+                if (wireless) {
+                    val radio = GbaWireless.handshake(socket, isHost)
+                    begin(game.file, game.console, core, null, null, radio)
+                } else if (game.console == Console.GBA) {
                     val multiPak = GbaLink(socket, isHost).handshake()
                     begin(game.file, game.console, core, null, multiPak)
                 } else {
@@ -319,14 +328,15 @@ class DesktopState {
         }
     }
 
-    fun browseRooms(game: LibraryGame) {
+    fun browseRooms(game: LibraryGame, wireless: Boolean = false) {
         stopBrowsing()
+        roomsWireless = wireless
         browsing = true
         val search = DesktopDiscovery()
         discovery = search
         thread(name = "mDNS browse", isDaemon = true) {
             try {
-                search.browse(game.console) { found -> if (discovery === search) rooms = found }
+                search.browse(game.console, wireless) { found -> if (discovery === search) rooms = found }
             } catch (failure: Exception) {
                 if (discovery === search) status = "No se pudieron buscar salas: ${failure.message ?: failure.javaClass.simpleName}. Usa la IP."
             }

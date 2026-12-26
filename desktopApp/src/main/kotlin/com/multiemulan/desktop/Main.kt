@@ -3,6 +3,8 @@ package com.multiemulan.desktop
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -177,7 +179,7 @@ private fun GameMenuDialog(state: DesktopState, theme: ConsoleThemeSpec, game: L
         onDismissRequest = { state.closeMenu() },
         title = { Text(game.file.nameWithoutExtension, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
                 PanelAction(theme, "Jugar local") { state.open(game) }
                 if (game.console == Console.GBA && !DesktopCores.bridgeAvailable()) {
                     Text("GBA por red necesita el puente de cable (multiemu_mgba_sio.dll). Compílalo con desktop-native/build-gba-bridge.ps1.", style = theme.label)
@@ -191,9 +193,34 @@ private fun GameMenuDialog(state: DesktopState, theme: ConsoleThemeSpec, game: L
                     PanelAction(theme, if (state.browsing) "Buscando salas… (toca para repetir)" else "Buscar salas en la red") {
                         state.browseRooms(game)
                     }
-                    state.rooms.filter { it.console == null || it.console == game.console }.forEach { room ->
+                    state.rooms.filter { (it.console == null || it.console == game.console) && !state.roomsWireless }.forEach { room ->
                         PanelAction(theme, "${room.name} · ${room.game.ifBlank { "?" }} · ${room.address}") {
                             state.startLan(game, false, room.address)
+                        }
+                    }
+                }
+                if (game.console == Console.GBA) {
+                    if (!DesktopCores.gpspAvailable()) {
+                        Text("La unión inalámbrica necesita el puente multiemu_gpsp_rfu.dll. Compílalo con desktop-native/build-gpsp-bridge.ps1.", style = theme.label)
+                    } else {
+                        Text("Unión inalámbrica · adaptador inalámbrico de GBA (gpSP)", style = theme.label)
+                        if (!DesktopCores.bridgeAvailable()) {
+                            OutlinedTextField(
+                                value = state.lanAddress, onValueChange = { state.lanAddress = it },
+                                singleLine = true, label = { Text("IP del anfitrión") }, modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        PanelAction(theme, "Crear sala inalámbrica (anfitrión · P1)") { state.startLan(game, true, "", wireless = true) }
+                        PanelAction(theme, "Unirse a la sala inalámbrica (invitado · P2)") {
+                            state.startLan(game, false, state.lanAddress.trim(), wireless = true)
+                        }
+                        PanelAction(theme, if (state.browsing && state.roomsWireless) "Buscando salas… (toca para repetir)" else "Buscar salas inalámbricas") {
+                            state.browseRooms(game, wireless = true)
+                        }
+                        state.rooms.filter { state.roomsWireless }.forEach { room ->
+                            PanelAction(theme, "${room.name} · ${room.game.ifBlank { "?" }} · ${room.address}") {
+                                state.startLan(game, false, room.address, wireless = true)
+                            }
                         }
                     }
                 }

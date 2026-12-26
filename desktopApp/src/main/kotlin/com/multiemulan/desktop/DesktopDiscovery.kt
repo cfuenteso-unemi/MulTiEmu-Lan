@@ -3,6 +3,7 @@ package com.multiemulan.desktop
 import com.multiemulan.shared.Console
 import com.multiemulan.shared.lan.core.LAN_PORT
 import com.multiemulan.shared.lan.core.RoomBeacon
+import com.multiemulan.shared.lan.gba.GbaWireless
 import com.multiemulan.shared.lan.snes.SNES_SERVICE
 import java.io.IOException
 import java.net.Inet4Address
@@ -17,8 +18,8 @@ import kotlin.concurrent.thread
 data class DesktopRoom(val name: String, val game: String, val address: String, val console: Console?)
 
 /** Same service types and attributes as the Android NSD rooms: console and game, port [LAN_PORT]. */
-private fun serviceType(console: Console): String {
-    val base = when (console) {
+private fun serviceType(console: Console, wireless: Boolean = false): String {
+    val base = if (wireless) GbaWireless.SERVICE else when (console) {
         Console.NES -> "_multiemu._tcp"
         Console.SNES -> SNES_SERVICE
         Console.GBA -> "_multiemu-gba._tcp"
@@ -60,8 +61,8 @@ class DesktopDiscovery : AutoCloseable {
         return opened
     }
 
-    fun advertise(console: Console, game: String) {
-        val type = serviceType(console)
+    fun advertise(console: Console, game: String, wireless: Boolean = false) {
+        val type = serviceType(console, wireless)
         val properties = mapOf("console" to console.name, "game" to game.take(60))
         val beacon = runCatching {
             RoomBeacon().also { it.announce(type, own, console.name, game, null) }
@@ -73,8 +74,8 @@ class DesktopDiscovery : AutoCloseable {
         if (beacon.isFailure && mdns.isFailure) throw IOException("No se pudo anunciar la sala. Usa la IP.")
     }
 
-    fun browse(console: Console, onRooms: (List<DesktopRoom>) -> Unit) {
-        val type = serviceType(console)
+    fun browse(console: Console, wireless: Boolean = false, onRooms: (List<DesktopRoom>) -> Unit) {
+        val type = serviceType(console, wireless)
         fun publish() {
             val merged = LinkedHashMap<String, DesktopRoom>()
             synchronized(rooms) { rooms.values.forEach { merged[it.address] = it } }

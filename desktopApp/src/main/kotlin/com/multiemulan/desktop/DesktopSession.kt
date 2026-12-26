@@ -6,6 +6,8 @@ import com.multiemulan.shared.Console
 import com.multiemulan.shared.NesButton
 import com.multiemulan.shared.lan.core.LanProtocolException
 import com.multiemulan.shared.lan.gba.GbaMultiPak
+import com.multiemulan.shared.lan.gba.GbaWireless
+import com.multiemulan.shared.lan.gba.GpspRfu
 import com.multiemulan.shared.lan.snes.LAN_PROTOCOL
 import com.multiemulan.shared.lan.snes.LanIdentity
 import com.multiemulan.shared.lan.snes.RollbackHost
@@ -37,6 +39,7 @@ class DesktopSession(
     private val rom: File,
     private val lockstep: NesLockstep?,
     private val multiPak: GbaMultiPak?,
+    private val radio: GbaWireless?,
     private val onVideo: (ImageBitmap) -> Unit,
     private val onStatus: (String) -> Unit,
     private val onClosed: (Throwable?) -> Unit,
@@ -46,6 +49,7 @@ class DesktopSession(
     @Volatile var paused = false
     private val thread = Thread({ emulate() }, "Emulation").apply { isDaemon = true }
     private var image: BufferedImage? = null
+    private var originalSize = 0
 
     fun start() = thread.start()
 
@@ -57,6 +61,7 @@ class DesktopSession(
         stopped = true
         lockstep?.close()
         multiPak?.close()
+        radio?.close()
         thread.join(3000)
     }
 
@@ -71,6 +76,7 @@ class DesktopSession(
         } finally {
             lockstep?.close()
             multiPak?.close()
+            radio?.close()
         }
         onClosed(failure)
     }
@@ -87,13 +93,13 @@ class DesktopSession(
 
     private fun play() {
         val lan = lockstep
-        val scratch = if (lan != null || multiPak != null) Files.createTempDirectory("multiemu-lan-").toFile() else null
+        val scratch = if (lan != null || multiPak != null || radio != null) Files.createTempDirectory("multiemu-lan-").toFile() else null
         val saveFile = if (lan == null) File(DesktopStorage.dir(console, "saves"), rom.nameWithoutExtension + ".sav") else null
         var frameInput = NesInputs(0, 0)
         var presenting = true
         var audio: AudioOut? = null
         val log = runCatching {
-            val role = if (multiPak != null) "gba-p${multiPak.player}" else if (lan != null) (if (lan.isHost) "lan-p1" else "lan-p2") else "local"
+            val role = if (multiPak != null) "gba-p${multiPak.player}" else if (radio != null) "rfu-p${if (radio.host) 1 else 2}" else if (lan != null) (if (lan.isHost) "lan-p1" else "lan-p2") else "local"
             DesktopSessionLog(DesktopStorage.dir(console, "logs"), role, "${console.label} · ${rom.nameWithoutExtension}")
         }.getOrNull()
         var pcmFrames = 0L
@@ -148,6 +154,11 @@ class DesktopSession(
                 val loaded = runCatching { System.load(core.absolutePath) }.isSuccess
                 if (!loaded) multiPak.connectSio(libraryAvailable = false)
             }
+            if (radio != null) {
+                // Same file twice: here for the JNI calls of GpspRfu and below by JNA for the libretro API.
+                System.load(core.absolutePath)
+                check(GpspRfu.abiVersion() == 1) { "El puente inalámbrico no coincide con la app." }
+            }
             LibretroCore(core.path, frontend).use { libretro ->
                 lan?.verify(LanIdentity(
                     LAN_PROTOCOL, core.sha256(), rom.sha256(), libretro.systemInfo.libraryVersion,
@@ -155,12 +166,13 @@ class DesktopSession(
                 ))
                 libretro.loadGame(rom.path)
                 val label = "${console.label} · ${libretro.systemInfo.libraryName} ${libretro.systemInfo.libraryVersion} · ${rom.nameWithoutExtension}"
-                val player = if (lan?.isHost == false) 2 else 1
-                onStatus(if (lan != null) "$label · LAN P$player" else label)
+                val player = if (radio != null) (if (radio.host) 1 else 2) else if (lan?.isHost == false) 2 else 1
+                onStatus(if (lan != null) "$label · LAN P$player" else if (radio != null) "$label · Unión inalámbrica P$player" else label)
                 libretro.setControllerPortDevice(0, Device.JOYPAD)
                 if (lan != null) libretro.setControllerPortDevice(1, Device.JOYPAD)
                 if (saveFile != null && saveFile.isFile) {
                     val bytes = saveFile.readBytes()
+                    originalSize = bytes.size
                     check(bytes.isNotEmpty() && bytes.size <= libretro.memorySize(MemoryType.SAVE_RAM) &&
                         libretro.writeMemory(MemoryType.SAVE_RAM, bytes)) { "La partida guardada no es compatible con este core." }
                 }
@@ -171,6 +183,7 @@ class DesktopSession(
                 audio = AudioOut.open(timing.sampleRate.roundToInt())
                 log?.record("inicio core=${libretro.systemInfo.libraryName} ${libretro.systemInfo.libraryVersion} fps=${timing.fps} sampleRate=${timing.sampleRate} audio=${if (audio != null) "abierto" else "sin salida"} rom=${rom.name}")
                 val frameNanos = (1_000_000_000.0 / timing.fps).roundToLong()
+                radio?.attach()
                 val network = lan?.let {
                     RollbackPipeline(it, frameNanos, object : RollbackHost {
                         override fun save(): ByteArray = libretro.saveState()
@@ -199,7 +212,7 @@ class DesktopSession(
                     var logWorkMax = 0L
                     while (!stopped) {
                         val iterStart = System.nanoTime()
-                        if (paused && network == null && multiPak == null) {
+                        if (paused && network == null && multiPak == null && radio == null) {
                             while (paused && !stopped) Thread.sleep(16)
                             deadline = System.nanoTime()
                             continue
@@ -229,6 +242,7 @@ class DesktopSession(
                                     "adelanto ${network.delayFrames} · rollbacks ${network.rollbacks} (máx. ${network.longestRollback})")
                             }
                         } else {
+                            radio?.checkFailure()
                             frameInput = NesInputs(mask, 0)
                             libretro.run()
                             if (saveFile != null && ++frames % SAVE_PERIOD == 0) saved = flush(libretro, saveFile, saved)
@@ -263,6 +277,7 @@ class DesktopSession(
                 } finally {
                     network?.close()
                     multiPak?.detachSio()
+                    radio?.close()
                     audio?.close()
                     audio = null
                     if (saveFile != null) runCatching { flush(libretro, saveFile, saved) }
@@ -280,8 +295,11 @@ class DesktopSession(
     private fun flush(libretro: LibretroCore, file: File, previous: ByteArray?): ByteArray? {
         val current = libretro.readMemory(MemoryType.SAVE_RAM)?.takeIf { it.isNotEmpty() } ?: return previous
         if (previous != null && previous.contentEquals(current)) return previous
+        // gpSP always exposes 128 KB: keep the size of the existing save while the rest is unused.
+        val keep = if (radio != null && originalSize in 1 until current.size &&
+            (originalSize until current.size).all { current[it] == 0xFF.toByte() }) originalSize else current.size
         val temp = File(file.parentFile, file.name + ".tmp")
-        temp.writeBytes(current)
+        temp.writeBytes(current.copyOf(keep))
         Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         return current
     }

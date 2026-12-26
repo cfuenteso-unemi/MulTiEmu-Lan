@@ -51,6 +51,11 @@ object DesktopCores {
 
     fun bridgeAvailable() = bridge().isFile
 
+    /** gpSP with the GBA Wireless Adapter, built by desktop-native/build-gpsp-bridge.ps1. */
+    fun gpsp() = File(DesktopPaths.cores, "multiemu_gpsp_rfu.dll")
+
+    fun gpspAvailable() = gpsp().isFile
+
     private fun sidecar(target: File) = File(target.path + ".sig")
 
     private val verifying get() = DesktopSettings.get("verifyCores", "true") != "false"
