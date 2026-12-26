@@ -113,7 +113,7 @@ fun HomeTopBar(theme: ConsoleThemeSpec, mode: String, filterLabel: String, filte
         }
         Text(mode, Modifier.background(theme.surface, theme.shape).padding(horizontal = 10.dp, vertical = 6.dp),
             color = Ink, style = theme.label, maxLines = 1)
-        Text("$filterLabel ${if (filtersOpen) "▴" else "▾"}", Modifier.weight(1f, fill = false)
+        Text("$filterLabel ${if (filtersOpen) "▴" else "▾"}", Modifier.widthIn(max = 220.dp)
             .onFocusChanged { focused = it.isFocused }.clip(theme.shape)
             .background(if (filtersOpen) theme.accent else theme.surface.copy(alpha = .85f))
             .border(if (focused) 3.dp else 1.dp, if (focused) Cyan else theme.accent.copy(alpha = .35f), theme.shape)
