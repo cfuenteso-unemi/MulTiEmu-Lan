@@ -316,7 +316,7 @@ private fun PadConfigDialog(state: DesktopState, theme: ConsoleThemeSpec) {
 }
 
 @Composable
-private fun SettingsDialog(state: DesktopState, theme: ConsoleThemeSpec) {
+private fun LegacySettingsDialog(state: DesktopState, theme: ConsoleThemeSpec) {
     AlertDialog(
         shape = theme.shape, containerColor = theme.surface,
         onDismissRequest = { state.settingsOpen = false },
@@ -365,7 +365,9 @@ private fun DrawScope.drawGame(frame: ImageBitmap, aspect: Int, smooth: Boolean)
         2 -> 1.5f
         else -> frame.width.toFloat() / frame.height
     }
-    val height = minOf(size.width / ratio, size.height).roundToInt()
+    val fit = minOf(size.width / ratio, size.height)
+    val steps = (fit / frame.height).toInt()
+    val height = if (DesktopStore.store.get("intscale", 0) == 1 && steps >= 1) steps * frame.height else fit.roundToInt()
     val width = (height * ratio).roundToInt()
     drawImage(
         image = frame,
@@ -373,4 +375,14 @@ private fun DrawScope.drawGame(frame: ImageBitmap, aspect: Int, smooth: Boolean)
         dstOffset = IntOffset(((size.width - width) / 2).roundToInt(), ((size.height - height) / 2).roundToInt()),
         filterQuality = if (smooth) FilterQuality.Low else FilterQuality.None,
     )
+    if (DesktopStore.store.get("scanlines", 0) == 1) {
+        val rowHeight = height / frame.height.toFloat()
+        val left = (size.width - width) / 2f
+        val top = (size.height - height) / 2f
+        for (row in 0 until frame.height) drawRect(
+            androidx.compose.ui.graphics.Color.Black.copy(alpha = .22f),
+            androidx.compose.ui.geometry.Offset(left, top + row * rowHeight + rowHeight * .5f),
+            androidx.compose.ui.geometry.Size(width.toFloat(), rowHeight * .5f),
+        )
+    }
 }

@@ -16,6 +16,9 @@ class AudioOut private constructor(private val line: SourceDataLine, @Volatile v
     private var lastRight = 0
     private var bytes = ByteArray(0)
 
+    /** 0.0 to 1.0, set from the volume setting when the game opens. */
+    @Volatile var gain = 1.0
+
     @Volatile var underruns = 0
         private set
 
@@ -41,8 +44,8 @@ class AudioOut private constructor(private val line: SourceDataLine, @Volatile v
             val fraction = position - index
             val leftBefore = if (index == 0) lastLeft else samples[(index - 1) * 2].toInt()
             val rightBefore = if (index == 0) lastRight else samples[(index - 1) * 2 + 1].toInt()
-            val left = (leftBefore + (samples[index * 2] - leftBefore) * fraction).toInt()
-            val right = (rightBefore + (samples[index * 2 + 1] - rightBefore) * fraction).toInt()
+            val left = ((leftBefore + (samples[index * 2] - leftBefore) * fraction) * gain).toInt()
+            val right = ((rightBefore + (samples[index * 2 + 1] - rightBefore) * fraction) * gain).toInt()
             bytes[length++] = left.toByte()
             bytes[length++] = (left shr 8).toByte()
             bytes[length++] = right.toByte()

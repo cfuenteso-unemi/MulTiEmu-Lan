@@ -76,13 +76,17 @@ internal fun GameSheetDialog(state: DesktopState, theme: ConsoleThemeSpec, game:
 internal fun DesktopHomeMenu(state: DesktopState, theme: ConsoleThemeSpec) {
     HomeMenu(
         theme, "Menú rápido · ${state.playingConsole?.label.orEmpty()}",
-        actions = listOf(
-            SheetAction("Continuar", "▶", sound = null) { state.toggleMenu() },
-            SheetAction("Pantalla completa (F11)", "⛶") { state.toggleFullscreen() },
-            SheetAction("Proporción · " + listOf("Nativa", "4:3", "3:2")[state.aspect], "▭") { state.cycleAspect() },
-            SheetAction("Filtro · " + if (state.smooth) "Suave" else "Píxel", "◌") { state.toggleSmooth() },
-            SheetAction("Salir al menú", "⏏", sound = UiSound.Back) { state.stop() },
-        ),
+        actions = buildList {
+            add(SheetAction("Continuar", "▶", sound = null) { state.toggleMenu() })
+            if (state.localGame) {
+                add(SheetAction("Guardar estado", "⬇") { state.saveState(); state.toggleMenu() })
+                add(SheetAction("Cargar estado", "⬆") { state.loadState(); state.toggleMenu() })
+            }
+            add(SheetAction("Pantalla completa (F11)", "⛶") { state.toggleFullscreen() })
+            add(SheetAction("Proporción · " + listOf("Nativa", "4:3", "3:2")[state.aspect], "▭") { state.cycleAspect() })
+            add(SheetAction("Filtro · " + if (state.smooth) "Suave" else "Píxel", "◌") { state.toggleSmooth() })
+            add(SheetAction("Salir al menú", "⏏", sound = UiSound.Back) { state.stop() })
+        },
         onDismiss = { state.toggleMenu() },
     )
 }

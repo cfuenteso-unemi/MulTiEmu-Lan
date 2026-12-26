@@ -53,6 +53,34 @@ class DesktopSession(
 
     fun start() = thread.start()
 
+    @Volatile private var stateRequest = 0
+
+    /** Local play only. 1 saves and 2 loads; the emulation thread does it between two frames. */
+    fun requestState(load: Boolean) {
+        stateRequest = if (load) 2 else 1
+    }
+
+    private fun handleState(libretro: LibretroCore) {
+        val request = stateRequest
+        if (request == 0) return
+        stateRequest = 0
+        val file = File(DesktopStorage.dir(console, "savestates"), rom.nameWithoutExtension + ".state")
+        try {
+            if (request == 1) {
+                val bytes = libretro.saveState() ?: throw IllegalStateException("El core no pudo guardar el estado.")
+                val temp = File(file.parentFile, file.name + ".tmp")
+                temp.writeBytes(bytes)
+                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } else if (!file.isFile) {
+                onStatus("No hay un estado guardado de este juego.")
+            } else {
+                check(libretro.loadState(file.readBytes())) { "El core no pudo cargar el estado." }
+            }
+        } catch (failure: Exception) {
+            onStatus("Estado: ${failure.message ?: failure.javaClass.simpleName}")
+        }
+    }
+
     fun setButtons(pressed: Set<NesButton>) {
         buttons = buttonMask(pressed)
     }
@@ -181,6 +209,7 @@ class DesktopSession(
                 val timing = libretro.avInfo.timing
                 check(timing.fps.isFinite() && timing.fps > 0) { "El core no informó una velocidad válida." }
                 audio = AudioOut.open(timing.sampleRate.roundToInt())
+                audio?.gain = (DesktopSettings.get("volume", "100").toIntOrNull() ?: 100).coerceIn(0, 100) / 100.0
                 log?.record("inicio core=${libretro.systemInfo.libraryName} ${libretro.systemInfo.libraryVersion} fps=${timing.fps} sampleRate=${timing.sampleRate} audio=${if (audio != null) "abierto" else "sin salida"} rom=${rom.name}")
                 val frameNanos = (1_000_000_000.0 / timing.fps).roundToLong()
                 radio?.attach()
@@ -243,6 +272,7 @@ class DesktopSession(
                             }
                         } else {
                             radio?.checkFailure()
+                            handleState(libretro)
                             frameInput = NesInputs(mask, 0)
                             libretro.run()
                             if (saveFile != null && ++frames % SAVE_PERIOD == 0) saved = flush(libretro, saveFile, saved)
@@ -318,6 +348,11 @@ class DesktopSession(
     }
 
     private companion object {
-        const val SAVE_PERIOD = 1800
+        val SAVE_PERIOD: Int get() = when (DesktopSettings.get("autosave", "1")) {
+            "0" -> 900
+            "2" -> 3600
+            "3" -> Int.MAX_VALUE
+            else -> 1800
+        }
     }
 }

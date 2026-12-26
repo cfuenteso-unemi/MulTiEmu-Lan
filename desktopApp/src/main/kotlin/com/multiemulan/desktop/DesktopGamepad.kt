@@ -213,8 +213,8 @@ class DesktopGamepad(
     }
 
     private companion object {
-        const val STICK = 12000
-        const val AXIS = 12000
+        val STICK: Int get() = (DesktopSettings.get("padDeadzone", "37").toIntOrNull() ?: 37).coerceIn(5, 90) * 32767 / 100
+        val AXIS: Int get() = STICK
         const val JOY_SLOTS = 16
         const val SCAN_NANOS = 1_000_000_000L
         val DEFAULT = mapOf(

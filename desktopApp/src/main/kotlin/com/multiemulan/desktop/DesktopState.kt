@@ -60,8 +60,8 @@ class DesktopState {
     var filter by mutableStateOf(Console.entries.find { it.name == DesktopSettings.get("filter") })
     var root by mutableStateOf(DesktopStorage.root)
     var downloadArt by mutableStateOf(DesktopSettings.get("downloadArt", "true") == "true")
-    var aspect by mutableIntStateOf(DesktopSettings.get("aspect", "0").toIntOrNull()?.coerceIn(0, 2) ?: 0)
-    var smooth by mutableStateOf(DesktopSettings.get("smooth", "false") == "true")
+    val aspect: Int get() = DesktopStore.store.get("aspect", 0).coerceIn(0, 2)
+    val smooth: Boolean get() = DesktopStore.store.get("filter", 0) == 1
     var coversVersion by mutableIntStateOf(0)
     var artStatus by mutableStateOf<String?>(null)
     var downloading by mutableStateOf(false)
@@ -71,6 +71,7 @@ class DesktopState {
     var busy by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var playingConsole by mutableStateOf<Console?>(null)
+    var localGame by mutableStateOf(false)
     var menuOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
 
@@ -159,13 +160,13 @@ class DesktopState {
     }
 
     fun cycleAspect() {
-        aspect = (aspect + 1) % 3
-        DesktopSettings.set("aspect", aspect.toString())
+        DesktopStore.store.set("aspect", (aspect + 1) % 3)
+        // El valor se guarda en DesktopStore.
     }
 
     fun toggleSmooth() {
-        smooth = !smooth
-        DesktopSettings.set("smooth", smooth.toString())
+        DesktopStore.store.set("filter", if (smooth) 0 else 1)
+        // El valor se guarda en DesktopStore.
     }
 
     fun clearCovers() {
@@ -249,6 +250,7 @@ class DesktopState {
         }
         session = next
         playingConsole = console
+        localGame = lockstep == null && multiPak == null && radio == null
         next.setButtons(pressed.toSet() + pad)
         playing = true
         status = null
@@ -429,6 +431,24 @@ class DesktopState {
         session?.setButtons(emptySet())
         session?.paused = menuOpen
         if (!menuOpen) push()
+    }
+
+    fun saveState() {
+        session?.requestState(false)
+        toast("Estado guardado")
+    }
+
+    fun loadState() {
+        session?.requestState(true)
+        toast("Cargando estado…")
+    }
+
+    private fun toast(message: String) {
+        status = message
+        thread(name = "Toast", isDaemon = true) {
+            Thread.sleep(2500)
+            if (status == message) status = null
+        }
     }
 
     fun releaseKeys() {

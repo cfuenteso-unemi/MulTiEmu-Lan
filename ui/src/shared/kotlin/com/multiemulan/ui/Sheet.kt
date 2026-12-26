@@ -60,7 +60,7 @@ private fun SheetFrame(theme: ConsoleThemeSpec, alpha: Float, onDismiss: () -> U
 }
 
 @Composable
-private fun SheetButton(theme: ConsoleThemeSpec, action: SheetAction, modifier: Modifier = Modifier) {
+internal fun SheetButton(theme: ConsoleThemeSpec, action: SheetAction, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     Row(modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.clip(theme.shape)
         .background(theme.middle.copy(alpha = if (focused) .9f else .55f))

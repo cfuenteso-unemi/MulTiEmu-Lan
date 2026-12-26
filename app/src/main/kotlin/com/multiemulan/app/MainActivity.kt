@@ -105,6 +105,16 @@ import com.multiemulan.shared.NesOutput
 import com.multiemulan.shared.NesSession
 import com.multiemulan.ui.SheetAction
 import com.multiemulan.ui.UiSound
+import com.multiemulan.ui.ActionItem
+import com.multiemulan.ui.ChoiceItem
+import com.multiemulan.ui.CustomItem
+import com.multiemulan.ui.SettingItem
+import com.multiemulan.ui.SettingsCategory
+import com.multiemulan.ui.SettingsPanel
+import com.multiemulan.ui.SettingsStore
+import com.multiemulan.ui.SliderItem
+import com.multiemulan.ui.ToggleItem
+import com.multiemulan.ui.UiSounds
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -594,6 +604,86 @@ class MainActivity : ComponentActivity() {
             }, onDismiss = close)
     }
 
+    @Composable
+    private fun SettingsDialog(inGame: Boolean, dismiss: () -> Unit) {
+        val profile = currentProfile
+        val theme = consoleTheme((if (inGame) profile.console else filter).takeIf { dynamicTheme })
+        val store = remember(profile) {
+            SettingsStore({ key -> profile.value(key, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE } },
+                { key, value -> profile.set(key, value) })
+        }
+        val categories = buildList {
+            add(SettingsCategory("Apariencia", "◐", buildList<SettingItem> {
+                if (!inGame) add(CustomItem {
+                    Text("Consola a configurar")
+                    Row { Console.entries.forEach { c -> GlassAction({ setLibraryFilter(c) }) { Text(c.label) } } }
+                })
+                add(CustomItem {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Tema dinámico por consola", Modifier.weight(1f))
+                        Switch(dynamicTheme, {
+                            UiSounds.toggle()
+                            dynamicTheme = it
+                            lanPrefs.edit().putBoolean("dynamicTheme", it).apply()
+                        })
+                    }
+                })
+                if (!inGame) add(CustomItem {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Descargar portadas", Modifier.weight(1f))
+                        Switch(downloadArt, {
+                            UiSounds.toggle()
+                            downloadArt = it
+                            suppressDownload = false
+                            lanPrefs.edit().putBoolean("downloadArt", it).apply()
+                        })
+                    }
+                    Pill("Limpiar caché de portadas", ::clearCovers)
+                })
+                add(CustomItem {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Ver métricas", Modifier.weight(1f))
+                        Switch(metrics, { UiSounds.toggle(); metrics = it })
+                    }
+                })
+                add(CustomItem { com.multiemulan.ui.SoundSettings() })
+            }))
+            add(SettingsCategory("Video", "▭", listOf(
+                ChoiceItem("aspect", "Proporción", listOf("Nativa", "4:3", "3:2")),
+                ChoiceItem("orientation", "Orientación", listOf("Automática", "Horizontal", "Vertical")),
+                ChoiceItem("filter", "Filtro", listOf("Píxel", "Suave")),
+                ToggleItem("intscale", "Escalado entero (píxeles nítidos)"),
+                ToggleItem("scanlines", "Líneas de escaneo (efecto CRT)"),
+            )))
+            add(SettingsCategory("Audio", "♪", listOf(
+                ChoiceItem("mute", "Audio", listOf("PCM estéreo", "Silencio")),
+                ChoiceItem("sampleRate", "Frecuencia al iniciar", listOf("Del core", "48000 Hz", "44100 Hz"), values = listOf(0, 48000, 44100)),
+                SliderItem("volume", "Volumen del juego (al abrirlo)", 0, 100, 100),
+            )))
+            add(SettingsCategory("Controles", "✥", listOf(
+                SliderItem("opacity", "Opacidad de controles", 20, 100, 78),
+                SliderItem("size", "Tamaño de controles", 65, 125, 100),
+                ToggleItem("haptics", "Vibración háptica"),
+                ChoiceItem("swap", "Teclas J/K", listOf("B/A", "A/B")),
+            )))
+            add(SettingsCategory("Guardado", "▤", buildList<SettingItem> {
+                if (!inGame && profile.console == Console.GBA) {
+                    add(ChoiceItem("saveFormat", "Formato de guardado GBA", listOf(".sav", ".srm")))
+                }
+                add(CustomItem { Text("emulators/${profile.console.name.lowercase()}/ · bios/") })
+                if (!inGame) {
+                    add(ActionItem("Gestionar cores", "◈") { dismiss(); showCores = true })
+                    add(CustomItem {
+                        Pill("Carpeta base de emuladores") { chooseTree.launch(tree) }
+                        tree?.let { Text(Uri.decode(it.lastPathSegment.orEmpty())) }
+                    })
+                }
+                add(CustomItem { storageMessage?.let { Text(it) } })
+            }))
+        }
+        SettingsPanel(theme, "Ajustes · ${profile.console.label}", store, categories, dismiss)
+    }
+
     private var quick by mutableStateOf(false)
     private var settings by mutableStateOf(false)
     private var sheetGame by mutableStateOf<LibraryGame?>(null)
@@ -742,7 +832,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun SettingsDialog(inGame: Boolean, dismiss: () -> Unit) {
+    private fun LegacySettingsDialog(inGame: Boolean, dismiss: () -> Unit) {
         androidx.compose.ui.window.Dialog(onDismissRequest = dismiss,
             properties = androidx.compose.ui.window.DialogProperties(decorFitsSystemWindows = false)) {
             val focus = remember { FocusRequester() }
@@ -1341,6 +1431,7 @@ private class GameOutput(
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         audio = track
+        track.setVolume(profile.value("volume", 100) / 100f)
         check(track.state == AudioTrack.STATE_INITIALIZED) { "AudioTrack no se pudo inicializar." }
         outputRate = track.sampleRate
         AppLog.record("CORE", "Audio ${profile.console} fuente=$sourceRate Hz salida=$outputRate Hz " +
@@ -1446,7 +1537,9 @@ private fun NesVideo(output: GameOutput, profile: CoreProfile, modifier: Modifie
                 2 -> 1.5f
                 else -> frame.width.toFloat() / frame.height
             }
-            val height = minOf(size.width / ratio, size.height).roundToInt()
+            val fit = minOf(size.width / ratio, size.height)
+            val steps = (fit / frame.height).toInt()
+            val height = if (profile.value("intscale") == 1 && steps >= 1) steps * frame.height else fit.roundToInt()
             val width = (height * ratio).roundToInt()
             drawImage(
                 image = frame,
@@ -1457,6 +1550,16 @@ private fun NesVideo(output: GameOutput, profile: CoreProfile, modifier: Modifie
                 ),
                 filterQuality = if (profile.value("filter") == 1) FilterQuality.Low else FilterQuality.None,
             )
+            if (profile.value("scanlines") == 1) {
+                val rowHeight = height / frame.height.toFloat()
+                val left = (size.width - width) / 2f
+                val top = (size.height - height) / 2f
+                for (row in 0 until frame.height) drawRect(
+                    Color.Black.copy(alpha = .22f),
+                    androidx.compose.ui.geometry.Offset(left, top + row * rowHeight + rowHeight * .5f),
+                    androidx.compose.ui.geometry.Size(width.toFloat(), rowHeight * .5f),
+                )
+            }
             output.onDrawn(video.number)
         }
     }
