@@ -44,6 +44,7 @@ dependencies {
     implementation(project(":engine"))
     implementation(libs.libretro.kmp)
     implementation("org.jmdns:jmdns:3.6.5")
+    implementation("net.java.dev.jna:jna:5.17.0")
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     testImplementation(libs.junit)

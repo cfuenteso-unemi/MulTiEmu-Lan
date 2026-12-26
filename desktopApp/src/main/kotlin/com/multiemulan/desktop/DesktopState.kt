@@ -87,6 +87,8 @@ class DesktopState {
     @Volatile private var discovery: DesktopDiscovery? = null
     @Volatile private var advertiser: DesktopDiscovery? = null
     private val pressed = ConcurrentHashMap.newKeySet<NesButton>()
+    @Volatile private var pad = emptySet<NesButton>()
+    private val gamepad = DesktopGamepad(onButtons = ::onPad, onMenu = ::onPadMenu).also { it.start() }
 
     init {
         refreshLibrary()
@@ -237,7 +239,7 @@ class DesktopState {
         }
         session = next
         playingConsole = console
-        next.setButtons(pressed.toSet())
+        next.setButtons(pressed.toSet() + pad)
         playing = true
         status = null
         next.start()
@@ -402,6 +404,7 @@ class DesktopState {
         pressed.clear()
         session?.setButtons(emptySet())
         session?.paused = menuOpen
+        if (!menuOpen) push()
     }
 
     fun releaseKeys() {
@@ -417,6 +420,29 @@ class DesktopState {
         } catch (error: Exception) {
             status = "No se pudo abrir otra ventana: ${error.message ?: error.javaClass.simpleName}"
         }
+    }
+
+    @Volatile var windowFocused = true
+
+    val padStatus: String get() = gamepad.status
+
+    /** Keyboard and gamepad buttons together. Nothing while a dialog is open; the gamepad only counts in the focused window. */
+    fun push() {
+        val current = session ?: return
+        if (menuOpen || settingsOpen || menuGame != null) {
+            current.setButtons(emptySet())
+            return
+        }
+        current.setButtons(if (windowFocused) pressed.toSet() + pad else pressed.toSet())
+    }
+
+    private fun onPad(buttons: Set<NesButton>) {
+        pad = buttons
+        push()
+    }
+
+    private fun onPadMenu() {
+        if (playing && windowFocused) toggleMenu()
     }
 
     fun toggleFullscreen() {
@@ -442,7 +468,7 @@ class DesktopState {
             KeyEventType.KeyUp -> pressed.remove(button)
             else -> return false
         }
-        session?.setButtons(pressed.toSet())
+        push()
         return true
     }
 }

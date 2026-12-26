@@ -90,7 +90,10 @@ private fun pickFolder(state: DesktopState) {
 private fun App(state: DesktopState, window: Frame) {
     val theme = consoleTheme(if (state.playing) state.playingConsole else state.filter)
     val focused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(focused) { if (!focused) state.releaseKeys() }
+    LaunchedEffect(focused) {
+        state.windowFocused = focused
+        if (!focused) state.releaseKeys() else state.push()
+    }
     MaterialTheme(colorScheme = lightColorScheme(primary = theme.accent, surface = Color.White,
         onSurface = Ink, secondary = Blue, surfaceContainerHigh = Color.White)) {
         if (state.playing) PlayScreen(state, theme) else LibraryScreen(state, theme, window)
@@ -281,6 +284,7 @@ private fun SettingsDialog(state: DesktopState, theme: ConsoleThemeSpec) {
                 Pill("Filtro · " + if (state.smooth) "Suave" else "Píxel", state::toggleSmooth)
                 Pill("Limpiar caché de portadas", state::clearCovers)
                 Text("Carpeta: ${state.root ?: "sin configurar"}", style = theme.label)
+                Text("Mando: ${state.padStatus}", style = theme.label)
                 Text("Datos: ${DesktopPaths.base}", style = theme.label)
             }
         },
