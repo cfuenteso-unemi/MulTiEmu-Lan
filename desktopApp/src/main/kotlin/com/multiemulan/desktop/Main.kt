@@ -163,6 +163,7 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
             ))
         }
         if (state.settingsOpen) SettingsDialog(state, theme)
+        if (state.padStep >= 0) PadConfigDialog(state, theme)
         state.menuGame?.let { GameMenuDialog(state, theme, it) }
         if (state.coresOpen) CoresDialog(state, theme)
         state.lanStatus?.let { LanStatusDialog(state, theme, it) }
@@ -269,6 +270,24 @@ private fun CoreRow(state: DesktopState, theme: ConsoleThemeSpec, core: DesktopC
 }
 
 @Composable
+private fun PadConfigDialog(state: DesktopState, theme: ConsoleThemeSpec) {
+    val step = state.padStep
+    AlertDialog(
+        shape = theme.shape, containerColor = theme.surface,
+        onDismissRequest = {},
+        title = { Text("Configurar mando") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
+                Text("Pulsa en el mando el botón que quieres usar como:", style = theme.label)
+                Text(state.padSteps.getOrNull(step)?.second.orEmpty(), color = theme.accent, style = MaterialTheme.typography.titleLarge)
+                Text("Paso ${step + 1} de ${state.padSteps.size}. La cruceta y el stick izquierdo ya funcionan solos.", style = theme.label)
+            }
+        },
+        confirmButton = { TextButton({ state.cancelPadConfig() }) { Text("Cancelar") } },
+    )
+}
+
+@Composable
 private fun SettingsDialog(state: DesktopState, theme: ConsoleThemeSpec) {
     AlertDialog(
         shape = theme.shape, containerColor = theme.surface,
@@ -285,6 +304,7 @@ private fun SettingsDialog(state: DesktopState, theme: ConsoleThemeSpec) {
                 Pill("Limpiar caché de portadas", state::clearCovers)
                 Text("Carpeta: ${state.root ?: "sin configurar"}", style = theme.label)
                 Text("Mando: ${state.padStatus}", style = theme.label)
+                Pill("Configurar mando") { state.startPadConfig() }
                 Text("Datos: ${DesktopPaths.base}", style = theme.label)
             }
         },

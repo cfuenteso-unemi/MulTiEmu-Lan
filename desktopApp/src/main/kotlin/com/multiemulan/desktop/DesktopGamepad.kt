@@ -5,6 +5,7 @@ import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Structure
 import kotlin.concurrent.thread
+import kotlin.math.abs
 
 @Structure.FieldOrder("packet", "buttons", "leftTrigger", "rightTrigger", "thumbLX", "thumbLY", "thumbRX", "thumbRY")
 class XInputState : Structure() {
@@ -28,26 +29,75 @@ interface XInputLib : Library {
     }
 }
 
+/** JOYINFOEX of the Windows multimedia API: every gamepad that shows up in "Set up USB game controllers". */
+@Structure.FieldOrder("dwSize", "dwFlags", "dwXpos", "dwYpos", "dwZpos", "dwRpos", "dwUpos", "dwVpos",
+    "dwButtons", "dwButtonNumber", "dwPOV", "dwReserved1", "dwReserved2")
+class JoyInfoEx : Structure() {
+    @JvmField var dwSize: Int = 0
+    @JvmField var dwFlags: Int = 0
+    @JvmField var dwXpos: Int = 0
+    @JvmField var dwYpos: Int = 0
+    @JvmField var dwZpos: Int = 0
+    @JvmField var dwRpos: Int = 0
+    @JvmField var dwUpos: Int = 0
+    @JvmField var dwVpos: Int = 0
+    @JvmField var dwButtons: Int = 0
+    @JvmField var dwButtonNumber: Int = 0
+    @JvmField var dwPOV: Int = 0
+    @JvmField var dwReserved1: Int = 0
+    @JvmField var dwReserved2: Int = 0
+}
+
+interface WinMm : Library {
+    fun joyGetPosEx(joyId: Int, info: JoyInfoEx): Int
+
+    companion object {
+        fun load(): WinMm? = runCatching { Native.load("winmm", WinMm::class.java) }.getOrNull()
+    }
+}
+
 /**
- * Xbox-compatible controllers through XInput, merged into one set of buttons for the local player. Position decides the
- * mapping: Xbox A/B/X/Y are the bottom/right/left/top buttons, like SNES B/A/Y/X. Back+Start together call [onMenu].
+ * Xbox controllers through XInput and any other gamepad (Bluetooth or USB, PlayStation, Switch, 8BitDo...) through the
+ * Windows joystick API, merged into one set of buttons for the local player. Generic pads report buttons by number, so
+ * their layout can be learned with [learning] and saved by [setMapping]. Both bound Start and Select pressed together call [onMenu].
  */
 class DesktopGamepad(
     private val onButtons: (Set<NesButton>) -> Unit,
     private val onMenu: () -> Unit,
+    private val onStatus: (String) -> Unit,
+    private val onLearn: (Int) -> Unit,
 ) {
-    @Volatile var status = "sin comprobar"
-        private set
+    @Volatile var learning = false
+    @Volatile private var mapping: Map<NesButton, Int> = loadMapping()
+
+    fun setMapping(value: Map<NesButton, Int>) {
+        mapping = value
+        DesktopSettings.set("padMap", value.entries.joinToString(",") { "${it.key.name}=${it.value}" })
+    }
+
+    private fun loadMapping(): Map<NesButton, Int> {
+        val saved = DesktopSettings.get("padMap").split(',').mapNotNull { part ->
+            val (name, index) = part.split('=').takeIf { it.size == 2 } ?: return@mapNotNull null
+            val button = NesButton.entries.firstOrNull { it.name == name } ?: return@mapNotNull null
+            val number = index.toIntOrNull()?.takeIf { it in 0..31 } ?: return@mapNotNull null
+            button to number
+        }.toMap()
+        return DEFAULT + saved
+    }
 
     fun start() {
         val xinput = XInputLib.load()
-        if (xinput == null) {
-            status = "XInput no disponible"
+        val winmm = WinMm.load()
+        if (xinput == null && winmm == null) {
+            onStatus("Mandos no disponibles en este sistema")
             return
         }
         thread(name = "Gamepad", isDaemon = true) {
-            val state = XInputState()
-            val connected = BooleanArray(4)
+            val xState = XInputState()
+            val jState = JoyInfoEx()
+            val xOn = BooleanArray(4)
+            val jOn = BooleanArray(JOY_SLOTS)
+            val previous = IntArray(JOY_SLOTS)
             var lastScan = 0L
             var last = emptySet<NesButton>()
             var comboHeld = false
@@ -55,37 +105,74 @@ class DesktopGamepad(
                 val now = System.nanoTime()
                 val scan = now - lastScan > SCAN_NANOS
                 if (scan) lastScan = now
-                var mask = 0
-                var lx = 0
-                var ly = 0
-                var count = 0
-                for (index in 0..3) {
-                    if (!connected[index] && !scan) continue
-                    if (xinput.XInputGetState(index, state) == 0) {
-                        connected[index] = true
-                        count++
-                        mask = mask or (state.buttons.toInt() and 0xffff)
-                        if (kotlin.math.abs(state.thumbLX.toInt()) > kotlin.math.abs(lx)) lx = state.thumbLX.toInt()
-                        if (kotlin.math.abs(state.thumbLY.toInt()) > kotlin.math.abs(ly)) ly = state.thumbLY.toInt()
+                val held = mutableSetOf<NesButton>()
+                var xConnected = 0
+                var jConnected = 0
+                var learned = -1
+
+                if (xinput != null) for (index in 0..3) {
+                    if (!xOn[index] && !scan) continue
+                    if (xinput.XInputGetState(index, xState) == 0) {
+                        xOn[index] = true
+                        xConnected++
+                        held += fromXInput(xState.buttons.toInt() and 0xffff, xState.thumbLX.toInt(), xState.thumbLY.toInt())
                     } else {
-                        connected[index] = false
+                        xOn[index] = false
                     }
                 }
-                if (scan) status = if (count == 0) "ningún mando conectado" else "$count conectado${if (count == 1) "" else "s"} (XInput)"
-                val combo = (mask and START) != 0 && (mask and BACK) != 0
-                if (combo && !comboHeld) onMenu()
-                comboHeld = combo
-                val next = map(if (combo) mask and (START or BACK).inv() else mask, lx, ly)
-                if (next != last) {
-                    last = next
-                    onButtons(next)
+
+                if (winmm != null) for (id in 0 until JOY_SLOTS) {
+                    if (!jOn[id] && !scan) continue
+                    jState.dwSize = 52
+                    jState.dwFlags = 0xFF
+                    if (winmm.joyGetPosEx(id, jState) == 0) {
+                        jOn[id] = true
+                        jConnected++
+                        val raw = jState.dwButtons
+                        val fresh = raw and previous[id].inv()
+                        previous[id] = raw
+                        if (fresh != 0 && learned < 0) learned = Integer.numberOfTrailingZeros(fresh)
+                        for ((button, number) in mapping) if (((raw ushr number) and 1) != 0) held += button
+                        held += fromAxes(jState.dwXpos, jState.dwYpos, jState.dwPOV)
+                    } else {
+                        jOn[id] = false
+                        previous[id] = 0
+                    }
                 }
-                Thread.sleep(if (connected.any { it }) 4L else 250L)
+
+                if (scan) {
+                    val parts = buildList {
+                        if (xConnected > 0) add("$xConnected Xbox (XInput)")
+                        if (jConnected > 0) add("$jConnected genérico${if (jConnected == 1) "" else "s"}")
+                    }
+                    onStatus(if (parts.isEmpty()) "ningún mando conectado" else parts.joinToString(" · "))
+                }
+
+                if (learning) {
+                    if (learned >= 0) onLearn(learned)
+                    if (last.isNotEmpty()) {
+                        last = emptySet()
+                        onButtons(last)
+                    }
+                } else {
+                    val combo = NesButton.START in held && NesButton.SELECT in held
+                    if (combo && !comboHeld) onMenu()
+                    comboHeld = combo
+                    if (combo) {
+                        held -= NesButton.START
+                        held -= NesButton.SELECT
+                    }
+                    if (held != last) {
+                        last = held.toSet()
+                        onButtons(last)
+                    }
+                }
+                Thread.sleep(if (xOn.any { it } || jOn.any { it }) 4L else 250L)
             }
         }
     }
 
-    private fun map(mask: Int, lx: Int, ly: Int): Set<NesButton> {
+    private fun fromXInput(mask: Int, lx: Int, ly: Int): Set<NesButton> {
         val buttons = mutableSetOf<NesButton>()
         fun on(bit: Int, button: NesButton) {
             if ((mask and bit) != 0) buttons += button
@@ -94,8 +181,8 @@ class DesktopGamepad(
         on(0x0002, NesButton.DOWN)
         on(0x0004, NesButton.LEFT)
         on(0x0008, NesButton.RIGHT)
-        on(START, NesButton.START)
-        on(BACK, NesButton.SELECT)
+        on(0x0010, NesButton.START)
+        on(0x0020, NesButton.SELECT)
         on(0x0100, NesButton.L)
         on(0x0200, NesButton.R)
         on(0x1000, NesButton.B)
@@ -109,10 +196,30 @@ class DesktopGamepad(
         return buttons
     }
 
+    /** Hat switch and left stick of a generic pad. Axes run 0..65535 with the center near 32767. */
+    private fun fromAxes(x: Int, y: Int, pov: Int): Set<NesButton> {
+        val buttons = mutableSetOf<NesButton>()
+        if (pov in 0..35999) {
+            if (pov >= 29250 || pov <= 6750) buttons += NesButton.UP
+            if (pov in 2250..15750) buttons += NesButton.RIGHT
+            if (pov in 11250..24750) buttons += NesButton.DOWN
+            if (pov in 20250..33750) buttons += NesButton.LEFT
+        }
+        val dx = x - 32767
+        val dy = y - 32767
+        if (abs(dx) > AXIS) buttons += if (dx < 0) NesButton.LEFT else NesButton.RIGHT
+        if (abs(dy) > AXIS) buttons += if (dy < 0) NesButton.UP else NesButton.DOWN
+        return buttons
+    }
+
     private companion object {
-        const val START = 0x0010
-        const val BACK = 0x0020
         const val STICK = 12000
+        const val AXIS = 12000
+        const val JOY_SLOTS = 16
         const val SCAN_NANOS = 1_000_000_000L
+        val DEFAULT = mapOf(
+            NesButton.B to 0, NesButton.A to 1, NesButton.Y to 2, NesButton.X to 3,
+            NesButton.L to 4, NesButton.R to 5, NesButton.SELECT to 8, NesButton.START to 9,
+        )
     }
 }

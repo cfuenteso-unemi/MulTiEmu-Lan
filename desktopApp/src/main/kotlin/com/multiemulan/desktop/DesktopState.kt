@@ -88,7 +88,11 @@ class DesktopState {
     @Volatile private var advertiser: DesktopDiscovery? = null
     private val pressed = ConcurrentHashMap.newKeySet<NesButton>()
     @Volatile private var pad = emptySet<NesButton>()
-    private val gamepad = DesktopGamepad(onButtons = ::onPad, onMenu = ::onPadMenu).also { it.start() }
+    var padStatus by mutableStateOf("Buscando mandos…")
+    var padStep by mutableIntStateOf(-1)
+    private val gamepad = DesktopGamepad(
+        onButtons = ::onPad, onMenu = ::onPadMenu, onStatus = { padStatus = it }, onLearn = ::onPadLearn,
+    ).also { it.start() }
 
     init {
         refreshLibrary()
@@ -422,9 +426,41 @@ class DesktopState {
         }
     }
 
+    val padSteps = listOf(
+        NesButton.A to "A (derecha)", NesButton.B to "B (abajo)", NesButton.X to "X (arriba)",
+        NesButton.Y to "Y (izquierda)", NesButton.L to "L (gatillo izquierdo)", NesButton.R to "R (gatillo derecho)",
+        NesButton.START to "Start", NesButton.SELECT to "Select",
+    )
+    private val learned = mutableMapOf<NesButton, Int>()
+
+    fun startPadConfig() {
+        settingsOpen = false
+        learned.clear()
+        padStep = 0
+        gamepad.learning = true
+    }
+
+    fun cancelPadConfig() {
+        padStep = -1
+        gamepad.learning = false
+    }
+
+    private fun onPadLearn(index: Int) {
+        val step = padStep
+        if (step !in padSteps.indices) return
+        learned[padSteps[step].first] = index
+        if (step + 1 < padSteps.size) {
+            padStep = step + 1
+        } else {
+            gamepad.setMapping(learned.toMap())
+            padStep = -1
+            gamepad.learning = false
+        }
+    }
+
     @Volatile var windowFocused = true
 
-    val padStatus: String get() = gamepad.status
+    // padStatus lo actualiza el sondeo de mandos.
 
     /** Keyboard and gamepad buttons together. Nothing while a dialog is open; the gamepad only counts in the focused window. */
     fun push() {
