@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.multiemulan.shared.Console
 import com.multiemulan.shared.NesButton
 import com.multiemulan.shared.lan.core.LanProtocolException
+import com.multiemulan.shared.lan.gba.GbaMultiPak
 import com.multiemulan.shared.lan.snes.LAN_PROTOCOL
 import com.multiemulan.shared.lan.snes.LanIdentity
 import com.multiemulan.shared.lan.snes.RollbackHost
@@ -35,6 +36,7 @@ class DesktopSession(
     private val core: File,
     private val rom: File,
     private val lockstep: NesLockstep?,
+    private val multiPak: GbaMultiPak?,
     private val onVideo: (ImageBitmap) -> Unit,
     private val onStatus: (String) -> Unit,
     private val onClosed: (Throwable?) -> Unit,
@@ -54,6 +56,7 @@ class DesktopSession(
     fun stop() {
         stopped = true
         lockstep?.close()
+        multiPak?.close()
         thread.join(3000)
     }
 
@@ -67,6 +70,7 @@ class DesktopSession(
             if (!stopped) failure = error
         } finally {
             lockstep?.close()
+            multiPak?.close()
         }
         onClosed(failure)
     }
@@ -83,7 +87,7 @@ class DesktopSession(
 
     private fun play() {
         val lan = lockstep
-        val scratch = if (lan != null) Files.createTempDirectory("multiemu-lan-").toFile() else null
+        val scratch = if (lan != null || multiPak != null) Files.createTempDirectory("multiemu-lan-").toFile() else null
         val saveFile = if (lan == null) File(DesktopStorage.dir(console, "saves"), rom.nameWithoutExtension + ".sav") else null
         var frameInput = NesInputs(0, 0)
         var presenting = true
@@ -104,7 +108,7 @@ class DesktopSession(
 
             override fun inputState(port: Int, device: Int, index: Int, id: Int): Short {
                 if (device != Device.JOYPAD || index != 0 || id !in 0..15) return 0
-                val mask = if (lan != null) {
+                val mask = if (lan != null || multiPak != null) {
                     when (port) {
                         0 -> frameInput.player1
                         1 -> frameInput.player2
@@ -115,6 +119,11 @@ class DesktopSession(
             }
         }
         try {
+            if (multiPak != null) {
+                // The same library is loaded twice: here for the JNI calls and below by JNA for the libretro API.
+                val loaded = runCatching { System.load(core.absolutePath) }.isSuccess
+                if (!loaded) multiPak.connectSio(libraryAvailable = false)
+            }
             LibretroCore(core.path, frontend).use { libretro ->
                 lan?.verify(LanIdentity(
                     LAN_PROTOCOL, core.sha256(), rom.sha256(), libretro.systemInfo.libraryVersion,
@@ -132,6 +141,7 @@ class DesktopSession(
                         libretro.writeMemory(MemoryType.SAVE_RAM, bytes)) { "La partida guardada no es compatible con este core." }
                 }
                 var saved = if (saveFile != null) libretro.readMemory(MemoryType.SAVE_RAM) else null
+                multiPak?.connectSio(true, libretro.readMemory(MemoryType.SAVE_RAM) ?: ByteArray(0), rom.sha256())
                 val timing = libretro.avInfo.timing
                 check(timing.fps.isFinite() && timing.fps > 0) { "El core no informó una velocidad válida." }
                 audio = AudioOut.open(timing.sampleRate.roundToInt())
@@ -157,13 +167,23 @@ class DesktopSession(
                     var deadline = System.nanoTime()
                     var frames = 0
                     while (!stopped) {
-                        if (paused && network == null) {
+                        if (paused && network == null && multiPak == null) {
                             while (paused && !stopped) Thread.sleep(16)
                             deadline = System.nanoTime()
                             continue
                         }
                         val mask = buttons
-                        if (network != null) {
+                        if (multiPak != null) {
+                            multiPak.advance(mask, { rtc, inputs ->
+                                frameInput = NesInputs(if (multiPak.player == 1) inputs.p1 else inputs.p2, 0)
+                                multiPak.runSioFrame(rtc, if (multiPak.player == 1) inputs.p2 else inputs.p1) { libretro.run() }
+                            }, { libretro.readMemory(MemoryType.SAVE_RAM) ?: ByteArray(0) }, { checkNotNull(libretro.saveState()) })
+                            frames++
+                            if (frames % 60 == 0) {
+                                onStatus("$label · GBA LAN P${multiPak.player} · cable virtual · RTT ${"%.1f".format(multiPak.rttNanos / 1e6)} ms")
+                            }
+                            if (saveFile != null && frames % SAVE_PERIOD == 0) saved = flush(libretro, saveFile, saved)
+                        } else if (network != null) {
                             network.tick(mask)
                             val rtt = network.rtt
                             if (network.frame % 60 == 0 && rtt >= 0) {
@@ -178,10 +198,11 @@ class DesktopSession(
                         deadline += frameNanos + (network?.syncNanos ?: 0L)
                         val remaining = deadline - System.nanoTime()
                         if (remaining > 0) LockSupport.parkNanos(remaining)
-                        else if (remaining < -frameNanos) deadline = System.nanoTime()
+                        else if (multiPak != null || remaining < -frameNanos) deadline = System.nanoTime()
                     }
                 } finally {
                     network?.close()
+                    multiPak?.detachSio()
                     audio?.close()
                     audio = null
                     if (saveFile != null) runCatching { flush(libretro, saveFile, saved) }

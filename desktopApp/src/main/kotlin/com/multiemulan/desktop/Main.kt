@@ -179,8 +179,8 @@ private fun GameMenuDialog(state: DesktopState, theme: ConsoleThemeSpec, game: L
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
                 PanelAction(theme, "Jugar local") { state.open(game) }
-                if (game.console == Console.GBA) {
-                    Text("GBA por red todavía no está disponible en PC.", style = theme.label)
+                if (game.console == Console.GBA && !DesktopCores.bridgeAvailable()) {
+                    Text("GBA por red necesita el puente de cable (multiemu_mgba_sio.dll). Compílalo con desktop-native/build-gba-bridge.ps1.", style = theme.label)
                 } else {
                     PanelAction(theme, "Crear sala (anfitrión · P1)") { state.startLan(game, true, "") }
                     OutlinedTextField(

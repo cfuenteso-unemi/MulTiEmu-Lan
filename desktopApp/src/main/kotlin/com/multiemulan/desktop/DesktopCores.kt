@@ -46,6 +46,11 @@ object DesktopCores {
 
     fun file(console: Console) = File(DesktopPaths.cores, "${baseName(console)}_libretro.dll")
 
+    /** mGBA with the in-memory link cable, built from your own mGBA tree by desktop-native/build-gba-bridge.ps1. */
+    fun bridge() = File(DesktopPaths.cores, "multiemu_mgba_sio.dll")
+
+    fun bridgeAvailable() = bridge().isFile
+
     private fun sidecar(target: File) = File(target.path + ".sig")
 
     private val verifying get() = DesktopSettings.get("verifyCores", "true") != "false"

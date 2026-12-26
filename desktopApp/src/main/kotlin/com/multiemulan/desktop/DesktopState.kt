@@ -18,6 +18,8 @@ import com.multiemulan.shared.Console
 import com.multiemulan.shared.NesButton
 import com.multiemulan.shared.lan.core.LanPeerDisconnected
 import com.multiemulan.shared.lan.core.LanProtocolException
+import com.multiemulan.shared.lan.gba.GbaLink
+import com.multiemulan.shared.lan.gba.GbaMultiPak
 import com.multiemulan.shared.lan.snes.NesLockstep
 import java.io.File
 import java.net.ConnectException
@@ -230,9 +232,9 @@ class DesktopState {
         }
     }
 
-    private fun begin(rom: File, console: Console, core: File, lockstep: NesLockstep?) {
+    private fun begin(rom: File, console: Console, core: File, lockstep: NesLockstep?, multiPak: GbaMultiPak? = null) {
         lateinit var next: DesktopSession
-        next = DesktopSession(console, core, rom, lockstep, { frame = it }, { status = it }) { failure ->
+        next = DesktopSession(console, core, rom, lockstep, multiPak, { frame = it }, { status = it }) { failure ->
             if (session === next) {
                 session = null
                 playing = false
@@ -255,8 +257,8 @@ class DesktopState {
             status = "Configura tu carpeta primero."
             return
         }
-        if (game.console == Console.GBA) {
-            status = "GBA por red todavía no está disponible en PC."
+        if (game.console == Console.GBA && !DesktopCores.bridgeAvailable()) {
+            status = "Falta el puente de cable de GBA (multiemu_mgba_sio.dll). Compílalo con desktop-native/build-gba-bridge.ps1."
             return
         }
         if (!isHost && !validIp(address)) {
@@ -274,7 +276,7 @@ class DesktopState {
         pendingSocket = socket
         thread(name = "LAN connect", isDaemon = true) {
             try {
-                val core = DesktopCores.ensure(game.console) { lanStatus = it }
+                val core = if (game.console == Console.GBA) DesktopCores.bridge() else DesktopCores.ensure(game.console) { lanStatus = it }
                 if (isHost) {
                     val listener = openRoomServer()
                     pendingServer = listener
@@ -296,7 +298,12 @@ class DesktopState {
                     socket.close()
                     return@thread
                 }
-                begin(game.file, game.console, core, NesLockstep(socket, isHost))
+                if (game.console == Console.GBA) {
+                    val multiPak = GbaLink(socket, isHost).handshake()
+                    begin(game.file, game.console, core, null, multiPak)
+                } else {
+                    begin(game.file, game.console, core, NesLockstep(socket, isHost))
+                }
             } catch (failure: Exception) {
                 socket.close()
                 runCatching { pendingServer?.close() }
