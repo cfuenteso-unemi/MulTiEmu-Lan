@@ -166,6 +166,8 @@ class DesktopSession(
                 try {
                     var deadline = System.nanoTime()
                     var frames = 0
+                    var workNanos = 0L
+                    var windowStart = System.nanoTime()
                     while (!stopped) {
                         if (paused && network == null && multiPak == null) {
                             while (paused && !stopped) Thread.sleep(16)
@@ -174,13 +176,19 @@ class DesktopSession(
                         }
                         val mask = buttons
                         if (multiPak != null) {
+                            val workStart = System.nanoTime()
                             multiPak.advance(mask, { rtc, inputs ->
                                 frameInput = NesInputs(if (multiPak.player == 1) inputs.p1 else inputs.p2, 0)
                                 multiPak.runSioFrame(rtc, if (multiPak.player == 1) inputs.p2 else inputs.p1) { libretro.run() }
                             }, { libretro.readMemory(MemoryType.SAVE_RAM) ?: ByteArray(0) }, { checkNotNull(libretro.saveState()) })
+                            workNanos += System.nanoTime() - workStart
                             frames++
                             if (frames % 60 == 0) {
-                                onStatus("$label · GBA LAN P${multiPak.player} · cable virtual · RTT ${"%.1f".format(multiPak.rttNanos / 1e6)} ms")
+                                val now = System.nanoTime()
+                                onStatus("$label · GBA LAN P${multiPak.player} · RTT ${"%.1f".format(multiPak.rttNanos / 1e6)} ms · " +
+                                    "${"%.1f".format(60e9 / (now - windowStart))} fps · emulación ${"%.1f".format(workNanos / 60e6)} ms/fotograma")
+                                workNanos = 0L
+                                windowStart = now
                             }
                             if (saveFile != null && frames % SAVE_PERIOD == 0) saved = flush(libretro, saveFile, saved)
                         } else if (network != null) {
@@ -197,7 +205,7 @@ class DesktopSession(
                         }
                         deadline += frameNanos + (network?.syncNanos ?: 0L)
                         val remaining = deadline - System.nanoTime()
-                        if (remaining > 0) LockSupport.parkNanos(remaining)
+                        if (remaining > 0) DesktopTiming.sleepUntil(deadline)
                         else if (multiPak != null || remaining < -frameNanos) deadline = System.nanoTime()
                     }
                 } finally {
