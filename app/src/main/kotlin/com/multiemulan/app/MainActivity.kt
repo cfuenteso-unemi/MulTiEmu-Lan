@@ -372,21 +372,16 @@ class MainActivity : ComponentActivity() {
                         LibraryHeader(theme, filter, libraryGames, lanMenuOpen || showRooms || lanStatus != null || flow.mode == GameMode.LAN, ready, downloading, ::setLibraryFilter,
                             { showCores = true }, { downloadCovers(games) }, unionLabel = wirelessMode)
                         artStatus?.let { Text(it, Modifier.align(Alignment.CenterHorizontally)) }
-                        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                            columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(116.dp),
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            contentPadding = PaddingValues(8.dp)
-                        ) {
-                            items(games.size, key = { "${games[it].console}/${games[it].name}" }) { index ->
-                                val entry = games[index]
-                                val auto = downloadArt && !suppressDownload
-                                val bitmap by produceState<ImageBitmap?>(null, entry, location, coversVersion to auto) {
-                                    value = withContext(Dispatchers.IO) {
-                                        runCatching { cover(entry, location, auto)?.asImageBitmap() }.getOrNull()
-                                    }
+                        com.multiemulan.ui.GameGrid(theme, games.size, { "${games[it].console}/${games[it].name}" },
+                            Modifier.fillMaxWidth().weight(1f)) { index, tileModifier ->
+                            val entry = games[index]
+                            val auto = downloadArt && !suppressDownload
+                            val bitmap by produceState<ImageBitmap?>(null, entry, location, coversVersion to auto) {
+                                value = withContext(Dispatchers.IO) {
+                                    runCatching { cover(entry, location, auto)?.asImageBitmap() }.getOrNull()
                                 }
-                                LibraryCard(theme, entry, bitmap, ready) { sheetGame = entry }
                             }
+                            LibraryCard(theme, entry, bitmap, ready, tileModifier) { sheetGame = entry }
                         }
                     Column(Modifier.fillMaxWidth().heightIn(max = messageHeight).verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally) {

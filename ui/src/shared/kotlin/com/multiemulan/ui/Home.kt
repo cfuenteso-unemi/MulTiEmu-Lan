@@ -5,6 +5,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +35,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -109,40 +113,47 @@ fun ConsoleTabs(theme: ConsoleThemeSpec, selected: UiConsole?, counts: Map<UiCon
     }
 }
 
-/** Game tile: cover, title and console badge. It grows when it has the focus (keyboard, gamepad or D-pad). */
+/** Glass game tile like the Wii U menu: cover in a translucent frame. The title shows when it has the focus or the mouse is over it (or when there is no cover). */
 @Composable
 fun GameTile(theme: ConsoleThemeSpec, game: UiGame, cover: ImageBitmap?, enabled: Boolean,
     favorite: Boolean = false, onFavorite: (() -> Unit)? = null,
-    sound: UiSound = UiSound.Confirm, onClick: () -> Unit) {
+    sound: UiSound = UiSound.Confirm, modifier: Modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+    onClick: () -> Unit) {
     val shape = theme.shape
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused && !UiPrefs.reduceMotion) 1.06f else 1f, label = "Escala")
-    Column(Modifier.fillMaxWidth().aspectRatio(1f).padding(4.dp)
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val active = focused || hovered
+    val scale by animateFloatAsState(if (active && !UiPrefs.reduceMotion) 1.07f else 1f, label = "Escala")
+    val glass = Brush.verticalGradient(listOf(Color.White.copy(alpha = .96f), Color.White.copy(alpha = .72f)))
+    val rim = Brush.verticalGradient(listOf(Color.White, theme.accent.copy(alpha = .4f)))
+    Box(modifier.padding(5.dp)
         .graphicsLayer { scaleX = scale; scaleY = scale }
-        .shadow(if (focused) 10.dp else 3.dp, shape)
-        .clip(shape).background(theme.surface)
-        .border(if (focused) 3.dp else 0.dp, if (focused) Cyan else Color.Transparent, shape)
+        .shadow(if (active) 14.dp else 4.dp, shape)
+        .clip(shape).background(glass)
+        .then(if (active) Modifier.border(4.dp, Cyan, shape) else Modifier.border(2.dp, rim, shape))
         .onFocusChanged { focused = it.isFocused }
+        .hoverable(source)
         .clickable(enabled = enabled, onClick = {
             UiSounds.play(sound)
             onClick()
-        }).padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+        }).padding(7.dp)) {
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(maxOf(theme.radius - 4.dp, 0.dp))), contentAlignment = Alignment.Center) {
             if (cover != null) Image(cover, null, Modifier.fillMaxSize())
             else Text(game.console.label, color = theme.accent, style = theme.label)
-            Text(game.console.label, Modifier.align(Alignment.TopStart)
-                .background(consoleAccent(game.console), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-                                color = Color.White, fontSize = 10.sp)
-            if (onFavorite != null) Text(if (favorite) "★" else "☆", Modifier.align(Alignment.TopEnd)
-                .clickable {
-                    UiSounds.move()
-                    onFavorite()
-                }.padding(4.dp),
-                color = if (favorite) Color(0xFFFFB300) else theme.accent.copy(alpha = .7f), fontSize = 18.sp)
         }
-        Text(game.title, color = Ink, style = theme.label, minLines = 2, maxLines = 2,
-            textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+        Text(game.console.label, Modifier.align(Alignment.TopStart).padding(2.dp)
+            .background(consoleAccent(game.console), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+            color = Color.White, fontSize = 10.sp)
+        if (onFavorite != null) Text(if (favorite) "★" else "☆", Modifier.align(Alignment.TopEnd)
+            .clickable {
+                UiSounds.move()
+                onFavorite()
+            }.padding(4.dp),
+            color = if (favorite) Color(0xFFFFB300) else theme.accent.copy(alpha = .8f), fontSize = 18.sp)
+        if (active || cover == null) Text(game.title, Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .background(Ink.copy(alpha = .72f)).padding(4.dp),
+            color = Color.White, fontSize = 11.sp, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
     }
 }
 

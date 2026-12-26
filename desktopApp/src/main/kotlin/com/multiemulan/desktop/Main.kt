@@ -141,22 +141,17 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
                         "(carpeta de cada consola, subcarpeta roms) o usa Archivo.",
                         color = Ink, style = theme.label, textAlign = TextAlign.Center)
                 }
-            } else LazyVerticalGrid(
-                columns = GridCells.Adaptive(132.dp),
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(8.dp),
-            ) {
-                items(shown.size, key = { "${shown[it].console}/${shown[it].file.absolutePath}" }) { index ->
-                    val game = shown[index]
-                    val cover by produceState<ImageBitmap?>(null, game, state.coversVersion, state.downloadArt) {
-                        value = withContext(Dispatchers.IO) {
-                            runCatching { DesktopCovers.load(game, state.downloadArt) }.getOrNull()
-                        }
+            } else com.multiemulan.ui.GameGrid(theme, shown.size, { "${shown[it].console}/${shown[it].file.absolutePath}" },
+                Modifier.fillMaxWidth().weight(1f)) { index, tileModifier ->
+                val game = shown[index]
+                val cover by produceState<ImageBitmap?>(null, game, state.coversVersion, state.downloadArt) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching { DesktopCovers.load(game, state.downloadArt) }.getOrNull()
                     }
-                    LibraryCard(theme, game, cover, ready) {
-                        state.status = null
-                        state.menuGame = game
-                    }
+                }
+                LibraryCard(theme, game, cover, ready, tileModifier) {
+                    state.status = null
+                    state.menuGame = game
                 }
             }
             state.status?.let { Text(it, Modifier.align(Alignment.CenterHorizontally).padding(4.dp), color = Ink, style = theme.label) }
