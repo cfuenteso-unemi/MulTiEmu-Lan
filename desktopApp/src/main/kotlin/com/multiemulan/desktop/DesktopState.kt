@@ -606,7 +606,13 @@ class DesktopState {
             toggleFullscreen()
             return true
         }
-        if (!playing) return false
+        if (!playing) {
+            if (event.type == KeyEventType.KeyDown && (event.key == Key.DirectionUp || event.key == Key.DirectionDown ||
+                    event.key == Key.DirectionLeft || event.key == Key.DirectionRight || event.key == Key.Tab)) {
+                com.multiemulan.ui.UiSounds.move()
+            }
+            return false
+        }
         if (event.key == Key.Escape) {
             if (event.type == KeyEventType.KeyDown) toggleMenu()
             return true

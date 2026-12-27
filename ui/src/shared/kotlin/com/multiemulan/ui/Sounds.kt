@@ -47,7 +47,15 @@ object UiSounds {
 
     fun menu(open: Boolean) = play(if (open) UiSound.Open else UiSound.Close)
     fun toggle() = play(UiSound.Toggle)
-    fun move() = play(UiSound.Move)
+    private var lastMove = 0L
+
+    /** At most one move sound every 30 ms, so holding a direction ticks cleanly instead of buzzing. */
+    fun move() {
+        val now = System.nanoTime()
+        if (now - lastMove < 30_000_000L) return
+        lastMove = now
+        play(UiSound.Move)
+    }
     fun error() = play(UiSound.Error)
 
     private val backWords = listOf("Cerrar", "Cancelar", "Volver", "Salir", "Desconectar")
@@ -87,7 +95,7 @@ internal object SoundSynth {
     private class Tone(val from: Double, val to: Double, val startMs: Int, val lengthMs: Int, val gain: Double)
 
     private fun tones(sound: UiSound): List<Tone> = when (sound) {
-        UiSound.Move -> listOf(Tone(1320.0, 1320.0, 0, 45, .5))
+        UiSound.Move -> listOf(Tone(1760.0, 1500.0, 0, 30, .42), Tone(3520.0, 3000.0, 0, 14, .16))
         UiSound.Confirm -> listOf(Tone(880.0, 880.0, 0, 70, .6), Tone(1319.0, 1319.0, 60, 130, .6))
         UiSound.Back -> listOf(Tone(988.0, 988.0, 0, 60, .5), Tone(659.0, 659.0, 50, 120, .5))
         UiSound.Toggle -> listOf(Tone(1175.0, 1175.0, 0, 50, .5), Tone(1568.0, 1568.0, 40, 90, .45))

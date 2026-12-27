@@ -40,6 +40,7 @@ fun NavTarget(root: Boolean = false) {
         val handler = UiNav.Handler(root) { direction ->
             val moved = focus.moveFocus(direction) || (!engaged && focus.moveFocus(FocusDirection.Next))
             engaged = true
+            if (moved) UiSounds.move()
             moved
         }
         UiNav.add(handler)
