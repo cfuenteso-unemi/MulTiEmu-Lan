@@ -55,6 +55,7 @@ internal class RomLibrary(private val context: Context) {
                     Console.NES -> setOf("nes")
                     Console.SNES -> setOf("sfc", "smc")
                     Console.GBA -> setOf("gba")
+                    Console.NEOGEO -> emptySet()
                 }
                 if (name.substringAfterLast('.').lowercase() in supported)
                     add(LibraryGame(name, console, files[name]))

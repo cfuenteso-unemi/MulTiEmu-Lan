@@ -28,6 +28,7 @@ private fun service(console: Console) = when (console) {
     Console.NES -> "_multiemu._tcp"
     Console.SNES -> SNES_SERVICE
     Console.GBA -> GbaLink.SERVICE
+    Console.NEOGEO -> "_multiemu-neogeo._tcp"
 }
 
 data class LanRoom(

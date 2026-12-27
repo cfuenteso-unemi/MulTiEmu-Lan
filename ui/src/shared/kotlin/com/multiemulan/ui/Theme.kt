@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** Consoles the interface has a look for. Each app maps its own console type to this one. */
-enum class UiConsole(val label: String) { NES("NES"), SNES("SNES"), GBA("GBA") }
+enum class UiConsole(val label: String) { NES("NES"), SNES("SNES"), GBA("GBA"), NEOGEO("Neo Geo") }
 
 data class ConsoleThemeSpec(
     val top: Color,
@@ -29,12 +29,14 @@ private val home = ConsoleThemeSpec(Color(0xFFBCE9BC), Color(0xFFA8E8E1), Color.
 private val nes = ConsoleThemeSpec(Color(0xFFB6B6B8), Color(0xFFD3D3D4), Color(0xFFF4F3F2), Color(0xFFE60012), 0.dp)
 private val snes = ConsoleThemeSpec(Color(0xFFC1BCD3), Color(0xFFD7D5DE), Color(0xFFF4F1FA), Color(0xFF5B4B9E), 10.dp)
 private val gba = ConsoleThemeSpec(Color(0xFF9993D4), Color(0xFFB9B9ED), Color(0xFFF4F5FF), Color(0xFF3049A6), 16.dp)
+private val neogeo = ConsoleThemeSpec(Color(0xFFCDBF8F), Color(0xFFE3D9B5), Color(0xFFF8F4E6), Color(0xFF9A6A00), 6.dp)
 
 /** Accent color of a console (or of the home look when [console] is null), without animation. */
 fun consoleAccent(console: UiConsole?): Color = when (console) {
     UiConsole.NES -> nes.accent
     UiConsole.SNES -> snes.accent
     UiConsole.GBA -> gba.accent
+    UiConsole.NEOGEO -> neogeo.accent
     null -> home.accent
 }
 
@@ -45,6 +47,7 @@ fun consoleTheme(console: UiConsole?): ConsoleThemeSpec {
         UiConsole.NES -> nes
         UiConsole.SNES -> snes
         UiConsole.GBA -> gba
+        UiConsole.NEOGEO -> neogeo
         null -> home
     }
     return target.copy(

@@ -72,7 +72,7 @@ internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: Lis
 @Composable
 internal fun LibraryCard(theme: ConsoleThemeSpec, game: LibraryGame, cover: ImageBitmap?, ready: Boolean,
     modifier: Modifier = Modifier.fillMaxWidth().aspectRatio(1f), play: () -> Unit) {
-    val ui = UiGame(game.file.nameWithoutExtension, game.console.toUi())
+    val ui = UiGame(DesktopLibrary.title(game), game.console.toUi())
     GameTile(theme, ui, cover, ready, favorite = LibraryUi.meta.get(ui.key).favorite,
         onFavorite = { LibraryUi.meta.toggleFavorite(ui.key) }, modifier = modifier, onClick = play)
 }

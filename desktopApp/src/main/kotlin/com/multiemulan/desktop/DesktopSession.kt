@@ -121,9 +121,14 @@ class DesktopSession(
 
     private fun play() {
         val lan = lockstep
+        val bios = if (console == Console.NEOGEO) neoGeoBios() else null
         val scratch = if (lan != null || multiPak != null || radio != null) Files.createTempDirectory("multiemu-lan-").toFile() else null
         val saveFile = if (lan == null) File(DesktopStorage.dir(console, "saves"), rom.nameWithoutExtension + ".sav") else null
         var frameInput = NesInputs(0, 0)
+        if (bios != null && scratch != null) {
+            val system = File(scratch, "system").apply { mkdirs() }
+            Files.copy(bios.toPath(), File(system, bios.name).toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
         var presenting = true
         var audio: AudioOut? = null
         val log = runCatching {
@@ -189,7 +194,7 @@ class DesktopSession(
             }
             LibretroCore(core.path, frontend).use { libretro ->
                 lan?.verify(LanIdentity(
-                    LAN_PROTOCOL, core.sha256(), rom.sha256(), libretro.systemInfo.libraryVersion,
+                    LAN_PROTOCOL, core.sha256(), identityHash(bios), libretro.systemInfo.libraryVersion,
                     "windows-x86_64", console,
                 ))
                 libretro.loadGame(rom.path)
@@ -332,6 +337,30 @@ class DesktopSession(
         temp.writeBytes(current.copyOf(keep))
         Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         return current
+    }
+
+    /** Neo Geo needs neogeo.zip: FBNeo looks first next to the game, so that copy wins; the bios folder is the second place. */
+    private fun neoGeoBios(): File {
+        val folders = listOfNotNull(rom.parentFile, DesktopStorage.dir(console, "bios"))
+        return folders.firstNotNullOfOrNull { folder -> File(folder, "neogeo.zip").takeIf { it.isFile } }
+            ?: throw IllegalStateException(
+                "Falta neogeo.zip, la BIOS de Neo Geo. Cópiala junto a los juegos (${rom.parentFile?.path}) o a la carpeta bios de Neo Geo.")
+    }
+
+    /** What both players must share: the ROM, and for Neo Geo the BIOS too. For other consoles it is the hash of the ROM alone. */
+    private fun identityHash(bios: File?): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        for (file in listOfNotNull(rom, bios)) {
+            file.inputStream().use { stream ->
+                val bytes = ByteArray(8192)
+                while (true) {
+                    val count = stream.read(bytes)
+                    if (count == -1) break
+                    digest.update(bytes, 0, count)
+                }
+            }
+        }
+        return digest.digest()
     }
 
     private fun File.sha256(): ByteArray {

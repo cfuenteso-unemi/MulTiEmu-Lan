@@ -71,6 +71,7 @@ internal object BoxArt {
             Console.GBA -> "Nintendo_-_Game_Boy_Advance"
             Console.SNES -> "Nintendo_-_Super_Nintendo_Entertainment_System"
             Console.NES -> "Nintendo_-_Nintendo_Entertainment_System"
+            Console.NEOGEO -> "SNK_-_Neo_Geo"
         }
         val repo = "libretro-thumbnails/$system"
         val raw = "https://raw.githubusercontent.com/$repo/master/Named_Boxarts/"

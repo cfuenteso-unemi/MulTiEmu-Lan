@@ -486,7 +486,7 @@ class DesktopState {
 
     private fun trackStart(rom: File, console: Console) {
         trackStop()
-        val key = "${console.name}/${rom.nameWithoutExtension}"
+        val key = "${console.name}/${DesktopLibrary.titleOf(rom, console)}"
         playKey = key
         playStartedAt = System.currentTimeMillis()
         com.multiemulan.ui.LibraryUi.meta.started(key)

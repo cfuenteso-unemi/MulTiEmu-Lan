@@ -23,6 +23,7 @@ private fun serviceType(console: Console, wireless: Boolean = false): String {
         Console.NES -> "_multiemu._tcp"
         Console.SNES -> SNES_SERVICE
         Console.GBA -> "_multiemu-gba._tcp"
+        Console.NEOGEO -> "_multiemu-neogeo._tcp"
     }
     return base.trimEnd('.').removeSuffix(".local") + ".local."
 }

@@ -35,13 +35,14 @@ data class DesktopCoreInfo(
  */
 object DesktopCores {
     private const val BASE = "https://buildbot.libretro.com/nightly/windows/x86_64/latest/"
-    private const val MAX_ZIP = 32 * 1024 * 1024
+    private const val MAX_ZIP = 128 * 1024 * 1024
     private const val MAX_SIGNATURE = 512
 
     private fun baseName(console: Console) = when (console) {
         Console.NES -> "fceumm"
         Console.SNES -> "snes9x"
         Console.GBA -> "mgba"
+        Console.NEOGEO -> "fbneo"
     }
 
     fun file(console: Console) = File(DesktopPaths.cores, "${baseName(console)}_libretro.dll")
@@ -197,7 +198,7 @@ object DesktopCores {
         return digest.digest()
     }
 
-    private fun copyLimited(input: InputStream, output: OutputStream, limit: Long = 32L * 1024 * 1024) {
+    private fun copyLimited(input: InputStream, output: OutputStream, limit: Long = 256L * 1024 * 1024) {
         val buffer = ByteArray(16384)
         var total = 0L
         while (true) {

@@ -62,7 +62,7 @@ internal fun GameSheetDialog(state: DesktopState, theme: ConsoleThemeSpec, game:
             }
         }
     }
-    GameSheet(theme, UiGame(game.file.nameWithoutExtension, game.console.toUi()), cover, notes, actions,
+    GameSheet(theme, UiGame(DesktopLibrary.title(game), game.console.toUi()), cover, notes, actions,
         onDismiss = { state.closeMenu() }) {
         OutlinedTextField(
             value = state.lanAddress, onValueChange = { state.lanAddress = it },
