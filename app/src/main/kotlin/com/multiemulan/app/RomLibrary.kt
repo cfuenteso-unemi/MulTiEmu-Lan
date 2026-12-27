@@ -55,9 +55,10 @@ internal class RomLibrary(private val context: Context) {
                     Console.NES -> setOf("nes")
                     Console.SNES -> setOf("sfc", "smc")
                     Console.GBA -> setOf("gba")
-                    Console.NEOGEO -> emptySet()
+                    Console.NEOGEO -> setOf("zip")
                 }
-                if (name.substringAfterLast('.').lowercase() in supported)
+                if (name.substringAfterLast('.').lowercase() in supported &&
+                    !(console == Console.NEOGEO && com.multiemulan.shared.NeoGeoSets.isBios(name.substringBeforeLast('.'))))
                     add(LibraryGame(name, console, files[name]))
             }
         }
@@ -65,6 +66,20 @@ internal class RomLibrary(private val context: Context) {
 
     fun open(entry: LibraryGame, tree: Uri?): SelectedGame {
         entry.local?.let { return SelectedGame(entry.name, it) }
+        if (entry.console == Console.NEOGEO) {
+            val dir = folder(Console.NEOGEO).apply { mkdirs() }
+            val target = File(dir, entry.name)
+            if (!target.isFile) {
+                val temp = File(dir, entry.name + ".tmp")
+                try {
+                    ConsoleFiles(context, requireNotNull(tree), entry.console).copyTo("roms", entry.name, temp)
+                    check(temp.renameTo(target)) { "No se pudo guardar el juego." }
+                } finally {
+                    temp.delete()
+                }
+            }
+            return SelectedGame(entry.name, target)
+        }
         val bytes = checkNotNull(ConsoleFiles(context, requireNotNull(tree), entry.console).read("roms", entry.name)) {
             "La ROM ya no está en la carpeta."
         }

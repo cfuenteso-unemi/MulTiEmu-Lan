@@ -97,7 +97,7 @@ internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: Lis
 @Composable
 internal fun LibraryCard(theme: ConsoleThemeSpec, game: LibraryGame, cover: ImageBitmap?, ready: Boolean,
     modifier: Modifier = Modifier.fillMaxWidth().aspectRatio(1f), play: () -> Unit) {
-    val ui = UiGame(game.name, game.console.toUi())
+    val ui = UiGame(libraryTitle(game), game.console.toUi())
     GameTile(theme, ui, cover, ready, favorite = LibraryUi.meta.get(ui.key).favorite,
         onFavorite = { LibraryUi.meta.toggleFavorite(ui.key) }, sound = UiSound.Start, modifier = modifier, onClick = play)
 }
@@ -125,8 +125,9 @@ internal fun Controller(console: Console, size: Float, send: (NesButton,Boolean)
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal=8.dp)) {
         val unit = minOf(50.dp * size,maxHeight/4,maxWidth/7)
         val snes = console == Console.SNES
+        val neo = console == Console.NEOGEO
         Column(Modifier.align(Alignment.BottomStart),horizontalAlignment=Alignment.CenterHorizontally) {
-            if(console != Console.NES) Pad(L,"L",Modifier.size(unit*2,unit),theme,callback)
+            if(console != Console.NES && !neo) Pad(L,"L",Modifier.size(unit*2,unit),theme,callback)
             Box(Modifier.size(unit*3)) {
                 val shape = theme.shape
                 Spacer(Modifier.align(Alignment.Center).size(unit,unit*3).background(theme.middle,shape))
@@ -137,19 +138,19 @@ internal fun Controller(console: Console, size: Float, send: (NesButton,Boolean)
             }
         }
         Column(Modifier.align(Alignment.BottomEnd),horizontalAlignment=Alignment.CenterHorizontally) {
-            if(console != Console.NES) Pad(R,"R",Modifier.size(unit*2,unit),theme,callback)
+            if(console != Console.NES && !neo) Pad(R,"R",Modifier.size(unit*2,unit),theme,callback)
             Box(Modifier.size(unit*3)) {
-                Pad(A,"A",Modifier.align(Alignment.CenterEnd).size(unit),theme,callback)
-                Pad(B,"B",Modifier.align(Alignment.BottomCenter).size(unit),theme,callback)
-                if(snes) {
-                    Pad(X,"X",Modifier.align(Alignment.TopCenter).size(unit),theme,callback)
-                    Pad(Y,"Y",Modifier.align(Alignment.CenterStart).size(unit),theme,callback)
+                Pad(A,if(neo) "B" else "A",Modifier.align(Alignment.CenterEnd).size(unit),theme,callback)
+                Pad(B,if(neo) "A" else "B",Modifier.align(Alignment.BottomCenter).size(unit),theme,callback)
+                if(snes || neo) {
+                    Pad(X,if(neo) "D" else "X",Modifier.align(Alignment.TopCenter).size(unit),theme,callback)
+                    Pad(Y,if(neo) "C" else "Y",Modifier.align(Alignment.CenterStart).size(unit),theme,callback)
                 }
             }
         }
         Row(Modifier.align(Alignment.BottomCenter)) {
-            Pad(SELECT,"−",Modifier.size(unit*.9f,unit*.64f),theme,callback)
-            Pad(START,"+",Modifier.size(unit*.9f,unit*.64f),theme,callback)
+            Pad(SELECT,if(neo) "Coin" else "−",Modifier.size(unit*(if(neo) 1.1f else .9f),unit*.64f),theme,callback)
+            Pad(START,if(neo) "Start" else "+",Modifier.size(unit*(if(neo) 1.1f else .9f),unit*.64f),theme,callback)
         }
     }
 }

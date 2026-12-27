@@ -351,11 +351,13 @@ class MainActivity : ComponentActivity() {
             val bundled = runCatching { coreStore.recordBundled(CoreSpec.FCEUMM) }.getOrNull()
             val gba = coreStore.installed(CoreSpec.MGBA)
             val snes = coreStore.installed(CoreSpec.SNES9X)
+            val neogeo = coreStore.installed(CoreSpec.FBNEO)
             runOnUiThread {
                 cores = listOfNotNull(
                     bundled?.let { CoreSpec.FCEUMM to it },
                     gba?.let { CoreSpec.MGBA to it },
                     snes?.let { CoreSpec.SNES9X to it },
+                    neogeo?.let { CoreSpec.FBNEO to it },
                 ).toMap()
             }
         }
@@ -372,7 +374,7 @@ class MainActivity : ComponentActivity() {
                     val location = tree
                     val messageHeight = maxHeight * .25f
                     val games = com.multiemulan.ui.arrangeLibrary(libraryGames.filter { filter == null || it.console == filter },
-                        { "${it.console.name}/${it.name}" }, { it.name })
+                        { "${it.console.name}/${libraryTitle(it)}" }, { libraryTitle(it) })
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                         LibraryHeader(theme, filter, libraryGames, lanMenuOpen || showRooms || lanStatus != null || flow.mode == GameMode.LAN, ready, downloading, ::setLibraryFilter,
                             { showCores = true }, { downloadCovers(games) }, unionLabel = wirelessMode)
@@ -1230,7 +1232,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         session = FceummSession(applicationContext, output, false, {
-            if (!reconnect) {
+            if (!reconnect && selected.core.console != Console.NEOGEO) {
                 val extension = selected.file.extension
                 val destination = File(romDir, "last-lan.$extension")
                 if (selected.file != destination) selected.file.copyAtomicallyTo(destination)

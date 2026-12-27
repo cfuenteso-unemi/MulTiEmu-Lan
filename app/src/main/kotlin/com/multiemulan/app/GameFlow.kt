@@ -8,6 +8,7 @@ internal data class SelectedGame(val name: String, val file: File) {
         "gba" -> CoreSpec.MGBA
         "nes" -> CoreSpec.FCEUMM
         "sfc", "smc" -> CoreSpec.SNES9X
+        "zip" -> CoreSpec.FBNEO
         else -> error("Formato de ROM no admitido.")
     }
 }

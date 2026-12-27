@@ -130,6 +130,7 @@ class FceummSession(
             Files.createTempDirectory(context.cacheDir.toPath(), "lan-core-").toFile()
         } else null
         var frameInput = NesInputs(0, 0)
+        var neoBios: ByteArray? = null
         var presenting = true
         var audioNanos = 0L
         val stem = File(romTitle.replace('\\', '/')).name.substringBeforeLast('.').ifBlank { "ROM" }
@@ -165,6 +166,19 @@ class FceummSession(
             }
         }
         try {
+            if (coreSpec.console == Console.NEOGEO) {
+                val files = ConsoleFiles(context, dataFiles?.tree ?: lanLogTree, Console.NEOGEO)
+                val bytes = listOf("roms", "bios").firstNotNullOfOrNull { files.read(it, "neogeo.zip", 16 * 1024 * 1024) }
+                    ?: throw IllegalStateException("Falta neogeo.zip, la BIOS de Neo Geo. Cópiala junto a los juegos o a la carpeta bios de Neo Geo.")
+                neoBios = bytes
+                val system = File(frontend.systemDirectory).apply { mkdirs() }
+                File(system, "neogeo.zip").writeBytes(bytes)
+                File(File(system, "fbneo").apply { mkdirs() }, "neogeo.zip").writeBytes(bytes)
+                rom.parentFile?.let { folder ->
+                    val beside = File(folder, "neogeo.zip")
+                    if (!beside.isFile || beside.length() != bytes.size.toLong()) beside.writeBytes(bytes)
+                }
+            }
             // Both emulated GBAs must be identical on both phones: no user BIOS in LAN.
             if (bios != null && dataFiles != null && multiPak == null) {
                 for (name in dataFiles.names("bios")) {
@@ -173,7 +187,7 @@ class FceummSession(
             }
             LibretroCore(library.path, frontend).use { core ->
                 lockstep?.verify(LanIdentity(
-                    appVersion, library.sha256(), rom.sha256(), core.systemInfo.libraryVersion,
+                    appVersion, library.sha256(), neoBios?.let { romAndBiosHash(rom, it) } ?: rom.sha256(), core.systemInfo.libraryVersion,
                     store.abi, coreSpec.console,
                 ))
                 core.loadGame(rom.path)
@@ -347,6 +361,21 @@ internal fun probeCoreVersion(file: File): String = coreThread.submit<String> {
     }
     LibretroCore(file.path, frontend).use { it.systemInfo.libraryVersion.ifBlank { "desconocida" } }
 }.get()
+
+/** Same value as the desktop app: SHA-256 of the game ZIP followed by the BIOS ZIP. */
+internal fun romAndBiosHash(rom: File, bios: ByteArray): ByteArray {
+    val digest = MessageDigest.getInstance("SHA-256")
+    rom.inputStream().use { stream ->
+        val bytes = ByteArray(8192)
+        while (true) {
+            val count = stream.read(bytes)
+            if (count == -1) break
+            digest.update(bytes, 0, count)
+        }
+    }
+    digest.update(bios)
+    return digest.digest()
+}
 
 internal fun File.sha256(): ByteArray {
     val digest = MessageDigest.getInstance("SHA-256")

@@ -71,7 +71,7 @@ class CoreStore(context: Context) {
         try {
             val url = "https://buildbot.libretro.com/nightly/android/latest/$abi/${core.library}"
             val archive = File(temporary, "core.zip")
-            archive.outputStream().use { retrieve("$url.zip", it, 8L * 1024 * 1024, progress) }
+            archive.outputStream().use { retrieve("$url.zip", it, if (core == CoreSpec.FBNEO) 64L * 1024 * 1024 else 8L * 1024 * 1024, progress) }
             val sidecar = File(temporary, "core.sig")
             sidecar.outputStream().use { retrieve("$url.sig", it, 512) {} }
             progress(null)
@@ -81,7 +81,7 @@ class CoreStore(context: Context) {
                 if (entry == null || entry.isDirectory || entry.name != core.library) {
                     throw IOException("El ZIP del Buildbot no contiene el core esperado.")
                 }
-                candidate.outputStream().use { copyBounded(zip, it, 16L * 1024 * 1024) }
+                candidate.outputStream().use { copyBounded(zip, it, if (core == CoreSpec.FBNEO) 192L * 1024 * 1024 else 16L * 1024 * 1024) }
                 zip.closeEntry()
                 if (zip.nextEntry != null) throw IOException("El ZIP del core contiene entradas inesperadas.")
             }

@@ -59,7 +59,7 @@ internal object BoxArt {
     }
 
     @Synchronized fun load(game: LibraryGame, files: ConsoleFiles, fallback: ConsoleFiles, download: Boolean): Bitmap? {
-        val title = File(game.name).nameWithoutExtension
+        val title = File(game.name).nameWithoutExtension.let { if (game.console == Console.NEOGEO) com.multiemulan.shared.NeoGeoSets.title(it) else it }
         val hash = MessageDigest.getInstance("SHA-256").digest(title.toByteArray()).joinToString("") { "%02x".format(it) }
         val name = "box-$hash.png"
         val limit = 4 * 1024 * 1024

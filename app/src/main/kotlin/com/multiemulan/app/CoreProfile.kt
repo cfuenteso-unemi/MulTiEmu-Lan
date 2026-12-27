@@ -23,8 +23,8 @@ internal class CoreProfile(val console: Console, private val prefs: SharedPrefer
     }
 
     fun button(code: Int): NesButton? = when (val button = keyButtons[code]) {
-        NesButton.X, NesButton.Y -> button.takeIf { console == Console.SNES }
-        NesButton.L, NesButton.R -> button.takeIf { console != Console.NES }
+        NesButton.X, NesButton.Y -> button.takeIf { console == Console.SNES || console == Console.NEOGEO }
+        NesButton.L, NesButton.R -> button.takeIf { console == Console.SNES || console == Console.GBA }
         NesButton.A -> if (value("swap") == 1) NesButton.B else button
         NesButton.B -> if (value("swap") == 1) NesButton.A else button
         else -> button

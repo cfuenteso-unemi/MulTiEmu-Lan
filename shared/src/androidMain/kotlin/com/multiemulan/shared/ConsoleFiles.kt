@@ -93,6 +93,20 @@ class ConsoleFiles(private val context: Context, val tree: Uri?, private val con
             out.toByteArray()
         }
 
+    /** Copies a large file (a Neo Geo ZIP) to [target] without holding it in memory. */
+    fun copyTo(dir: String, name: String, target: File) {
+        checked(name)
+        val stream = if (tree == null) {
+            val file = File(local(dir), name)
+            if (!file.isFile) throw IOException("No se encontró $name.")
+            file.inputStream()
+        } else {
+            val uri = SafDirectories.files(resolver, folder(dir))[name] ?: throw IOException("No se encontró $name.")
+            resolver.openInputStream(uri) ?: throw IOException("No se pudo abrir $name.")
+        }
+        stream.use { input -> target.outputStream().use { input.copyTo(it) } }
+    }
+
     fun write(dir: String, name: String, data: ByteArray) {
         checked(name)
         if (tree == null) {

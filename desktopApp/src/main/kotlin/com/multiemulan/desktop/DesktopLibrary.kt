@@ -93,7 +93,7 @@ object DesktopLibrary {
     /** Name shown for a game. Neo Geo sets get their real title when known (mslug is Metal Slug). */
     fun titleOf(file: File, console: Console): String {
         val stem = file.nameWithoutExtension
-        return if (console == Console.NEOGEO) neoGeoTitles[stem.lowercase()] ?: stem else stem
+        return if (console == Console.NEOGEO) com.multiemulan.shared.NeoGeoSets.title(stem) else stem
     }
 
     fun title(game: LibraryGame) = titleOf(game.file, game.console)

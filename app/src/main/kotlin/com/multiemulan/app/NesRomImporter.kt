@@ -16,6 +16,7 @@ private const val MAX_ARCHIVE_BYTES = 64L * 1024 * 1024
 private const val MAX_EXTRACTED_BYTES = 32L * 1024 * 1024
 private const val MAX_ENTRIES = 512
 private const val MAX_ROMS = 32
+private const val ARCADE_ARCHIVE_BYTES = 256L * 1024 * 1024
 private const val BUFFER_SIZE = 8192
 private const val TOO_LARGE = "El archivo supera los límites de importación."
 private const val ENCRYPTED = "El archivo está protegido con contraseña."
@@ -51,9 +52,12 @@ internal object NesRomImporter {
                     roms.add(label) { output -> source.copyLimited(output, MAX_ROM_BYTES) }
                 }
                 magic.startsWith(RAR_MAGIC) || name.hasExtension(".rar") ->
-                    withArchive(source, directory) { readRar(it, roms) }
+                    withArchive(source, directory, MAX_ARCHIVE_BYTES) { readRar(it, roms) }
                 magic.startsWith(byteArrayOf(0x50, 0x4b)) || name.hasExtension(".zip") ->
-                    withArchive(source, directory) { readZip(it, roms) }
+                    withArchive(source, directory, ARCADE_ARCHIVE_BYTES) {
+                        readZip(it, roms)
+                        if (roms.options.isEmpty()) roms.addArchive(it, name)
+                    }
                 name?.romExtension() in setOf(".sfc", ".smc", ".gba") ->
                     roms.add(checkNotNull(name)) { output -> source.copyLimited(output, romLimit(name)) }
                 name.hasExtension(".nes") -> throw RomImportException("La ROM NES está dañada o no tiene cabecera iNES.")
@@ -82,11 +86,12 @@ internal object NesRomImporter {
     private fun withArchive(
         source: InputStream,
         directory: File,
+        limit: Long,
         read: (File) -> Unit,
     ) {
         val archive = File(directory, "archive.tmp")
         try {
-            archive.outputStream().use { source.copyLimited(it, MAX_ARCHIVE_BYTES) }
+            archive.outputStream().use { source.copyLimited(it, limit) }
             read(archive)
         } finally {
             archive.delete()
@@ -205,6 +210,20 @@ private class RomCollector(private val directory: File) {
         if (extension != ".nes" && destination.length() < 512) {
             throw RomImportException("La ROM está vacía o truncada.")
         }
+        options.add(ImportedRom(label, destination))
+    }
+
+    /** A ZIP without NES, SNES or GBA ROMs is an arcade or Neo Geo set: FBNeo reads the ZIP itself, so it is kept whole. */
+    fun addArchive(file: File, name: String?) {
+        val ignored = setOf("txt", "nfo", "md", "url", "htm", "html", "jpg", "jpeg", "png", "gif", "diz", "pdf")
+        val isSet = ZipFile(file).use { zip ->
+            zip.entries().asSequence().any { !it.isDirectory && it.name.substringAfterLast('.', "").lowercase() !in ignored }
+        }
+        if (!isSet) return
+        if (options.size == MAX_ROMS) throw RomImportException(TOO_LARGE)
+        val label = name?.takeIf { it.endsWith(".zip", ignoreCase = true) } ?: "ROM.zip"
+        val destination = File(directory, "${options.size}.zip")
+        file.copyTo(destination)
         options.add(ImportedRom(label, destination))
     }
 
