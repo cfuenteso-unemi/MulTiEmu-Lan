@@ -326,6 +326,7 @@ class MainActivity : ComponentActivity() {
                 .putInt("wallpaper", com.multiemulan.ui.UiPrefs.wallpaper).apply()
         }
         welcome = !lanPrefs.getBoolean("welcomeDone", false) && tree == null
+        watchGamepads()
         watchBattery()
         com.multiemulan.ui.LibraryUi.meta = com.multiemulan.ui.LibraryMeta(
             { lanPrefs.getString("meta.$it", null) }, { key, value -> lanPrefs.edit().putString("meta.$key", value).apply() })
@@ -735,6 +736,28 @@ class MainActivity : ComponentActivity() {
     private var settings by mutableStateOf(false)
     private var sheetGame by mutableStateOf<LibraryGame?>(null)
     private var welcome by mutableStateOf(false)
+    private var gamepadListener: android.hardware.input.InputManager.InputDeviceListener? = null
+
+    private fun refreshGamepad() {
+        com.multiemulan.ui.UiStatus.gamepad = android.view.InputDevice.getDeviceIds().any { id ->
+            val sources = android.view.InputDevice.getDevice(id)?.sources ?: 0
+            (sources and android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD ||
+                (sources and android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK
+        }
+    }
+
+    private fun watchGamepads() {
+        val manager = getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager
+        val listener = object : android.hardware.input.InputManager.InputDeviceListener {
+            override fun onInputDeviceAdded(deviceId: Int) = refreshGamepad()
+            override fun onInputDeviceRemoved(deviceId: Int) = refreshGamepad()
+            override fun onInputDeviceChanged(deviceId: Int) = refreshGamepad()
+        }
+        gamepadListener = listener
+        manager.registerInputDeviceListener(listener, null)
+        refreshGamepad()
+    }
+
     private var batteryReceiver: android.content.BroadcastReceiver? = null
 
     private fun watchBattery() {
@@ -920,6 +943,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         AppLog.record("APP", "Actividad en primer plano")
+        refreshGamepad()
         resumed = true
         refreshLibrary()
         session?.setPaused(quick && flow.mode == GameMode.LOCAL)
@@ -942,6 +966,9 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         AppLog.record("APP", "Cierre de actividad")
         batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
+        gamepadListener?.let {
+            runCatching { (getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager).unregisterInputDeviceListener(it) }
+        }
         discardSelection()
         stopLan()
         stopGame()

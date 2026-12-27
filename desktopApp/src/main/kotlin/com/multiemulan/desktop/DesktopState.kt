@@ -99,7 +99,10 @@ class DesktopState {
     var padStatus by mutableStateOf("Buscando mandos…")
     var padStep by mutableIntStateOf(-1)
     private val gamepad = DesktopGamepad(
-        onButtons = ::onPad, onMenu = ::onPadMenu, onStatus = { padStatus = it }, onLearn = ::onPadLearn,
+        onButtons = ::onPad, onMenu = ::onPadMenu, onStatus = {
+            padStatus = it
+            com.multiemulan.ui.UiStatus.gamepad = !it.startsWith("ningún") && !it.startsWith("Mandos no") && !it.startsWith("Buscando")
+        }, onLearn = ::onPadLearn,
     ).also { it.start() }
 
     init {

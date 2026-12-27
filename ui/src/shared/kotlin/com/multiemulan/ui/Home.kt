@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -82,6 +83,9 @@ object UiStatus {
     /** True when the device has a local network address; null while unknown. */
     var online by mutableStateOf<Boolean?>(null)
 
+    /** True when a game controller is connected; null while unknown. */
+    var gamepad by mutableStateOf<Boolean?>(null)
+
     private var watching = false
 
     @Synchronized
@@ -133,6 +137,21 @@ private fun BatteryMeter(level: Int) {
     }
 }
 
+@Composable
+private fun GamepadIcon(color: Color) {
+    Canvas(Modifier.size(width = 26.dp, height = 16.dp)) {
+        drawRoundRect(color, size = size, cornerRadius = CornerRadius(size.height * .45f))
+        val centerY = size.height / 2
+        val left = size.width * .27f
+        val arm = size.height * .22f
+        val line = 2.dp.toPx()
+        drawLine(Color.White, Offset(left - arm, centerY), Offset(left + arm, centerY), strokeWidth = line, cap = StrokeCap.Round)
+        drawLine(Color.White, Offset(left, centerY - arm), Offset(left, centerY + arm), strokeWidth = line, cap = StrokeCap.Round)
+        drawCircle(Color.White, 1.8.dp.toPx(), Offset(size.width * .68f, centerY + 2.dp.toPx()))
+        drawCircle(Color.White, 1.8.dp.toPx(), Offset(size.width * .80f, centerY - 2.dp.toPx()))
+    }
+}
+
 /** Glass capsule of the top right corner: network, battery and clock. */
 @Composable
 private fun StatusCapsule(theme: ConsoleThemeSpec, time: String) {
@@ -142,6 +161,7 @@ private fun StatusCapsule(theme: ConsoleThemeSpec, time: String) {
     Row(Modifier.shadow(3.dp, CircleShape).clip(CircleShape).background(glass).border(2.dp, rim, CircleShape)
         .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (UiStatus.gamepad == true) GamepadIcon(theme.accent)
         if (UiStatus.online == true) WifiIcon(theme.accent)
         UiStatus.battery?.let { BatteryMeter(it) }
         Text(time, color = Ink, style = theme.label, fontWeight = FontWeight.Bold)
@@ -261,7 +281,7 @@ fun GameTile(theme: ConsoleThemeSpec, game: UiGame, cover: ImageBitmap?, enabled
 }
 
 @Composable
-private fun DockButton(theme: ConsoleThemeSpec, item: DockItem, showLabel: Boolean, onActive: (Boolean) -> Unit) {
+private fun DockButton(theme: ConsoleThemeSpec, item: DockItem, width: Dp, showLabel: Boolean, onActive: (Boolean) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
@@ -270,7 +290,7 @@ private fun DockButton(theme: ConsoleThemeSpec, item: DockItem, showLabel: Boole
     val scale by animateFloatAsState(if (active && !UiPrefs.reduceMotion) 1.14f else 1f, label = "Dock")
     val glass = Brush.verticalGradient(listOf(Color.White.copy(alpha = .98f), Color.White.copy(alpha = .75f)))
     val rim = Brush.verticalGradient(listOf(Color.White, theme.accent.copy(alpha = .4f)))
-    Column(Modifier.alpha(if (item.enabled) 1f else .45f), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(width).alpha(if (item.enabled) 1f else .45f), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(52.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .shadow(if (active) 10.dp else 3.dp, CircleShape)
@@ -284,18 +304,25 @@ private fun DockButton(theme: ConsoleThemeSpec, item: DockItem, showLabel: Boole
             }), contentAlignment = Alignment.Center) {
             Text(item.icon, color = theme.accent, fontSize = 22.sp)
         }
-        Text(item.label, Modifier.alpha(if (showLabel) 1f else 0f), color = Ink, style = theme.label, maxLines = 1)
+        Text(item.label, Modifier.fillMaxWidth().alpha(if (showLabel) 1f else 0f), color = Ink, style = theme.label,
+            maxLines = 1, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** Dock of loose round buttons. Only the name of the focused one shows; with nothing focused (touch) all names show. */
+/**
+ * Dock of loose round buttons. Each button gets an equal share of the width (at most 88 dp) and its name is cut with an
+ * ellipsis instead of touching the next one. Only the name of the focused one shows; with nothing focused (touch) all show.
+ */
 @Composable
 fun WiiDock(theme: ConsoleThemeSpec, items: List<DockItem>, maxWidth: Dp = 840.dp) {
     var active by remember { mutableStateOf(-1) }
-    Box(Modifier.fillMaxWidth().padding(4.dp), contentAlignment = Alignment.Center) {
-        Row(Modifier.widthIn(max = maxWidth), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(4.dp), contentAlignment = Alignment.Center) {
+        val gap = 8.dp
+        val available = minOf(this.maxWidth, maxWidth)
+        val itemWidth = ((available - gap * (items.size - 1)) / items.size).coerceIn(48.dp, 88.dp)
+        Row(Modifier.widthIn(max = maxWidth), horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)) {
             items.forEachIndexed { index, item ->
-                DockButton(theme, item, active < 0 || active == index) { on ->
+                DockButton(theme, item, itemWidth, active < 0 || active == index) { on ->
                     if (on) active = index else if (active == index) active = -1
                 }
             }
