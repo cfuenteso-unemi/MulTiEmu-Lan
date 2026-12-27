@@ -739,6 +739,14 @@ class MainActivity : ComponentActivity() {
     private var gamepadListener: android.hardware.input.InputManager.InputDeviceListener? = null
 
     private fun refreshGamepad() {
+        val was = com.multiemulan.ui.UiStatus.gamepad == true
+        scanGamepad()
+        val now = com.multiemulan.ui.UiStatus.gamepad == true
+        if (was != now) com.multiemulan.ui.UiNotices.show("gamepad",
+            if (now) "Mando conectado" else "Mando desconectado", if (now) "Jugador 1" else "")
+    }
+
+    private fun scanGamepad() {
         com.multiemulan.ui.UiStatus.gamepad = android.view.InputDevice.getDeviceIds().any { id ->
             val sources = android.view.InputDevice.getDevice(id)?.sources ?: 0
             (sources and android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD ||
@@ -818,6 +826,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (game == null && !quick) {
+            val mapped = when (event.keyCode) {
+                KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_DPAD_CENTER
+                KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BACK
+                else -> null
+            }
+            if (mapped != null) return super.dispatchKeyEvent(KeyEvent(event.downTime, event.eventTime, event.action, mapped,
+                event.repeatCount, event.metaState, event.deviceId, event.scanCode, event.flags, event.source))
+        }
         if (!resumed || !hasWindowFocus() || game == null || currentFocus is android.widget.EditText) return super.dispatchKeyEvent(event)
         val down = event.action == KeyEvent.ACTION_DOWN
         if (!down && event.action != KeyEvent.ACTION_UP) return super.dispatchKeyEvent(event)

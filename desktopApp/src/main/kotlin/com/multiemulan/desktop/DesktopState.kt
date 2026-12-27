@@ -101,7 +101,11 @@ class DesktopState {
     private val gamepad = DesktopGamepad(
         onButtons = ::onPad, onMenu = ::onPadMenu, onStatus = {
             padStatus = it
-            com.multiemulan.ui.UiStatus.gamepad = !it.startsWith("ningún") && !it.startsWith("Mandos no") && !it.startsWith("Buscando")
+            val connected = !it.startsWith("ningún") && !it.startsWith("Mandos no") && !it.startsWith("Buscando")
+            val was = com.multiemulan.ui.UiStatus.gamepad == true
+            com.multiemulan.ui.UiStatus.gamepad = connected
+            if (connected != was) com.multiemulan.ui.UiNotices.show("gamepad",
+                if (connected) "Mando conectado" else "Mando desconectado", if (connected) "Jugador 1 · $it" else "")
         }, onLearn = ::onPadLearn,
     ).also { it.start() }
 
@@ -537,6 +541,7 @@ class DesktopState {
 
     private fun onPad(buttons: Set<NesButton>) {
         pad = buttons
+        DesktopNav.update(buttons, windowFocused && (!playing || menuOpen))
         push()
     }
 

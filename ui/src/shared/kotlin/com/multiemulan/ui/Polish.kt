@@ -34,8 +34,13 @@ object UiPrefs {
     var fontLevel by mutableStateOf(0)
     var reduceMotion by mutableStateOf(false)
 
-    /** 0 waves, 1 pearl, 2 sky. */
+    /** 0 colored waves, 1 pearl with rings, 2 sky with bubbles. */
     var wallpaper by mutableStateOf(0)
+
+    /** Index in [avatarLabels]. */
+    var avatar by mutableStateOf(0)
+    val avatarLabels = listOf("P1", "J1", "★", "♪", "☺", "♥")
+    val avatarLabel: String get() = avatarLabels[avatar.coerceIn(0, avatarLabels.lastIndex)]
     var onChanged: () -> Unit = {}
 
     val fontScale: Float get() = when (fontLevel) {
@@ -61,9 +66,28 @@ fun AppTheme(colorScheme: ColorScheme, referenceWidth: Dp = 640.dp, referenceHei
         val ratio = minOf(maxWidth / width, maxHeight / height)
         val scale = ratio.toDouble().pow(0.6).toFloat().coerceIn(0.85f, 2.2f)
         CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale * UiPrefs.fontScale)) {
-            MaterialTheme(colorScheme = colorScheme, content = content)
+            MaterialTheme(colorScheme = colorScheme) {
+                Box(Modifier.fillMaxSize()) {
+                    content()
+                    NoticeHost(Modifier.align(Alignment.TopCenter))
+                }
+            }
         }
     }
+}
+
+/** Background and avatar, for the settings of both apps. */
+@Composable
+fun AppearanceSettings(theme: ConsoleThemeSpec) {
+    val names = listOf("Ondas de color", "Perla", "Cielo y pompas")
+    SheetButton(theme, SheetAction("Fondo · ${names[UiPrefs.wallpaper.coerceIn(0, 2)]}", "▨") {
+        UiPrefs.wallpaper = (UiPrefs.wallpaper + 1) % 3
+        UiPrefs.onChanged()
+    })
+    SheetButton(theme, SheetAction("Avatar · ${UiPrefs.avatarLabel}", "◉") {
+        UiPrefs.avatar = (UiPrefs.avatar + 1) % UiPrefs.avatarLabels.size
+        UiPrefs.onChanged()
+    })
 }
 
 /** Text size and reduced motion, for the settings of both apps. */

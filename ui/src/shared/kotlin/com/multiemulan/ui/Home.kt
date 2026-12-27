@@ -138,17 +138,17 @@ private fun BatteryMeter(level: Int) {
 }
 
 @Composable
-private fun GamepadIcon(color: Color) {
+internal fun GamepadIcon(color: Color, detail: Color = Color.White) {
     Canvas(Modifier.size(width = 26.dp, height = 16.dp)) {
         drawRoundRect(color, size = size, cornerRadius = CornerRadius(size.height * .45f))
         val centerY = size.height / 2
         val left = size.width * .27f
         val arm = size.height * .22f
         val line = 2.dp.toPx()
-        drawLine(Color.White, Offset(left - arm, centerY), Offset(left + arm, centerY), strokeWidth = line, cap = StrokeCap.Round)
-        drawLine(Color.White, Offset(left, centerY - arm), Offset(left, centerY + arm), strokeWidth = line, cap = StrokeCap.Round)
-        drawCircle(Color.White, 1.8.dp.toPx(), Offset(size.width * .68f, centerY + 2.dp.toPx()))
-        drawCircle(Color.White, 1.8.dp.toPx(), Offset(size.width * .80f, centerY - 2.dp.toPx()))
+        drawLine(detail, Offset(left - arm, centerY), Offset(left + arm, centerY), strokeWidth = line, cap = StrokeCap.Round)
+        drawLine(detail, Offset(left, centerY - arm), Offset(left, centerY + arm), strokeWidth = line, cap = StrokeCap.Round)
+        drawCircle(detail, 1.8.dp.toPx(), Offset(size.width * .68f, centerY + 2.dp.toPx()))
+        drawCircle(detail, 1.8.dp.toPx(), Offset(size.width * .80f, centerY - 2.dp.toPx()))
     }
 }
 
