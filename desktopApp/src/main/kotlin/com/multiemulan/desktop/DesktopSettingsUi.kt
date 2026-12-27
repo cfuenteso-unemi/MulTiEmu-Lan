@@ -50,6 +50,11 @@ internal fun SettingsDialog(state: DesktopState, theme: ConsoleThemeSpec) {
             ChoiceItem("autosave", "Guardado automático", listOf("Cada 15 s", "Cada 30 s", "Cada 60 s", "Solo al salir"), default = 1),
             CustomItem { Text("Carpeta: ${state.root ?: "sin configurar"}", style = theme.label) },
             CustomItem { Text("Datos: ${DesktopPaths.base}", style = theme.label) },
+            CustomItem { Text("Versión: ${DesktopVersion.name}", style = theme.label) },
+            ActionItem("Buscar actualizaciones", "⟳") {
+                state.settingsOpen = false
+                DesktopUpdater.checkNow()
+            },
             ActionItem("Gestionar cores", "◈") {
                 state.settingsOpen = false
                 state.openCores()

@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
 
     private var dynamicTheme by mutableStateOf(true)
     private val library by lazy { RomLibrary(applicationContext) }
+    private val updater by lazy { AppUpdater(applicationContext) }
     private var libraryGames by mutableStateOf(emptyList<LibraryGame>())
     private var artStatus by mutableStateOf<String?>(null)
     private var downloading by mutableStateOf(false)
@@ -315,6 +316,7 @@ class MainActivity : ComponentActivity() {
         val info = packageManager.getPackageInfo(packageName, 0)
         val code = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)
         AppLog.record("APP", "Inicio v${info.versionName} ($code)")
+        updater.checkAutomatically()
         dynamicTheme = lanPrefs.getBoolean("dynamicTheme", true)
         downloadArt = lanPrefs.getBoolean("downloadArt", true)
         com.multiemulan.ui.UiPrefs.fontLevel = lanPrefs.getInt("fontLevel", 0).coerceIn(0, 2)
@@ -397,6 +399,7 @@ class MainActivity : ComponentActivity() {
                         if (settings) SettingsDialog(false) { settings = false }
                         sheetGame?.let { GameSheetHost(it, theme) }
                         if (welcome) WelcomeHost(theme)
+                        com.multiemulan.ui.UpdateDialog(updater.model, updater.actions, theme.shape, theme.surface, theme.label)
                         if (lanMenuOpen) AlertDialog(shape = theme.shape, containerColor = theme.surface,
                             onDismissRequest = { lanMenuOpen = false },
                             title = { Text(if (wirelessMode) "Sala Unión · inalámbrico" else "Salas multijugador LAN") },
@@ -688,6 +691,7 @@ class MainActivity : ComponentActivity() {
                 add(CustomItem { Text("emulators/${profile.console.name.lowercase()}/ · bios/") })
                 if (!inGame) {
                     add(ActionItem("Gestionar cores", "◈") { dismiss(); showCores = true })
+                    add(ActionItem("Buscar actualizaciones", "⟳") { dismiss(); updater.checkNow() })
                     add(CustomItem {
                         Pill("Carpeta base de emuladores") { chooseTree.launch(tree) }
                         tree?.let { Text(Uri.decode(it.lastPathSegment.orEmpty())) }

@@ -61,6 +61,7 @@ import kotlin.math.roundToInt
 
 fun main() = application {
     remember { DesktopSounds.start() }
+    remember { DesktopUpdater.checkAutomatically() }
     remember {
         com.multiemulan.ui.LibraryUi.meta = com.multiemulan.ui.LibraryMeta(
             { DesktopSettings.get("meta.$it").ifEmpty { null } }, { key, value -> DesktopSettings.set("meta.$key", value) })
@@ -172,6 +173,7 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
             ))
         }
         if (state.settingsOpen) SettingsDialog(state, theme)
+        UpdateHost(state, theme)
         if (state.welcome) WelcomeHost(state, theme)
         if (state.padStep >= 0) PadConfigDialog(state, theme)
         state.menuGame?.let { GameSheetDialog(state, theme, it) }
