@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -118,7 +119,7 @@ private fun LibraryScreen(state: DesktopState, theme: ConsoleThemeSpec, window: 
     val active = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(active) { if (active) state.refreshLibrary() }
     val shown = com.multiemulan.ui.arrangeLibrary(state.games.filter { state.filter == null || it.console == state.filter },
-        { "${it.console.name}/${it.file.nameWithoutExtension}" }, { it.file.nameWithoutExtension })
+        { "${it.console.name}/${DesktopLibrary.title(it)}" }, { DesktopLibrary.title(it) })
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Waves(theme)
         Column(Modifier.fillMaxSize()) {
@@ -198,7 +199,9 @@ private fun CoresDialog(state: DesktopState, theme: ConsoleThemeSpec) {
         title = { Text("Cores") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
-                state.cores.forEach { core -> CoreRow(state, theme, core) }
+                Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(theme.spacing)) {
+                    state.cores.forEach { core -> CoreRow(state, theme, core) }
+                }
                 state.coreMessage?.let { Text(it, style = theme.label) }
             }
         },
