@@ -220,6 +220,8 @@ class DesktopSession(
                 radio?.attach()
                 val network = lan?.let {
                     RollbackPipeline(it, frameNanos, object : RollbackHost {
+                        override val portableState: Boolean get() = console != Console.NEOGEO
+
                         override fun save(): ByteArray = libretro.saveState()
                             ?: throw LanProtocolException("El core no pudo guardar el estado de la partida.")
 

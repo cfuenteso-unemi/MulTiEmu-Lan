@@ -15,6 +15,9 @@ interface RollbackHost {
 
     fun load(state: ByteArray)
 
+    /** False when the saved states of this core differ between platforms (FBNeo), so they are not compared across them. */
+    val portableState: Boolean get() = true
+
     /** Runs one frame. [present] is false while past frames are re-simulated: the host must not show video or play audio. */
     fun step(inputs: NesInputs, present: Boolean)
 }
@@ -146,6 +149,7 @@ class RollbackPipeline(
     }
 
     private fun checkpoint(number: Int, snapshot: ByteArray) {
+        if (session.crossPlatform && !host.portableState) return
         val owned = snapshot.copyOf()
         hashWorker.execute {
             try {

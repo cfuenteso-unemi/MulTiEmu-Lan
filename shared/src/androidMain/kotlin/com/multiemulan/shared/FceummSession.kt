@@ -246,6 +246,8 @@ class FceummSession(
                     output.onAudioStart(timing.sampleRate.takeIf { it.isFinite() && it > 0 }?.roundToInt() ?: 0)
                     val network = lockstep?.let {
                         RollbackPipeline(it, frameNanos, object : RollbackHost {
+                            override val portableState: Boolean get() = coreSpec.console != Console.NEOGEO
+
                             override fun save(): ByteArray = core.saveState()
                                 ?: throw LanProtocolException("${coreSpec.title} no pudo guardar el estado de la partida.")
 
