@@ -378,9 +378,10 @@ class MainActivity : ComponentActivity() {
                     val games = com.multiemulan.ui.arrangeLibrary(libraryGames.filter { filter == null || it.console == filter },
                         { "${it.console.name}/${libraryTitle(it)}" }, { libraryTitle(it) })
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                        Column(Modifier.fillMaxWidth().weight(1f)) {
                         LibraryHeader(theme, filter, libraryGames, lanMenuOpen || showRooms || lanStatus != null || flow.mode == GameMode.LAN, ready, downloading, ::setLibraryFilter,
-                            { showCores = true }, { downloadCovers(games) }, unionLabel = wirelessMode, compact = this@BoxWithConstraints.maxHeight < 330.dp)
-                        artStatus?.let { Text(it, Modifier.align(Alignment.CenterHorizontally)) }
+                            { showCores = true }, { downloadCovers(games) }, unionLabel = wirelessMode, compact = this@BoxWithConstraints.maxHeight < 480.dp)
+                        artStatus?.let { Text(it, Modifier.align(Alignment.CenterHorizontally).padding(4.dp), color = Ink, style = theme.label) }
                         com.multiemulan.ui.GameGrid(theme, games.size, { "${games[it].console}/${games[it].name}" },
                             Modifier.fillMaxWidth().weight(1f)) { index, tileModifier ->
                             val entry = games[index]
@@ -441,9 +442,9 @@ class MainActivity : ComponentActivity() {
                         if (pending != null) {
                             PanelAction(theme, "Desconectar", ::stopLan)
                         }
-                        lanStatus?.let { Text(it) }
+                        lanStatus?.let { Text(it, color = Ink, style = theme.label) }
                         lanError?.let {
-                            Text(it, color = MaterialTheme.colorScheme.error)
+                            Text(it, color = MaterialTheme.colorScheme.error, style = theme.label, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             if (!showRooms && pending == null) PanelAction(theme, "Reintentar", ::lanMenu)
                         }
                         if (showRooms) {
@@ -514,6 +515,7 @@ class MainActivity : ComponentActivity() {
                                 },
                             )
                         }
+                    }
                     }
                     HomeDock(theme, ready, ::lanMenu, pick,
                         { if (flow.menuGame == null) pick() else { wirelessMode = false; browseLan() } },

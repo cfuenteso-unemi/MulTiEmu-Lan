@@ -81,6 +81,7 @@ internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: Lis
         (if (LibraryUi.query.isNotBlank()) " · búsqueda" else "") + (if (LibraryUi.favoritesOnly) " · ★" else "")
     Column(Modifier.fillMaxWidth().padding(horizontal = theme.spacing)) {
         HomeTopBar(theme, if (lan) (if (unionLabel) "Unión" else "LAN") else "Local", label, LibraryUi.filtersOpen, { LibraryUi.filtersOpen = !LibraryUi.filtersOpen })
+        androidx.compose.runtime.LaunchedEffect(compact) { if (compact) LibraryUi.filtersOpen = false }
         if (LibraryUi.filtersOpen && compact) androidx.compose.ui.window.Dialog(onDismissRequest = { LibraryUi.filtersOpen = false }) {
             Column(Modifier.clip(theme.shape).background(theme.surface).padding(12.dp)) {
                 ConsoleTabs(theme, filter?.toUi(), counts) { change(it.toConsole()) }

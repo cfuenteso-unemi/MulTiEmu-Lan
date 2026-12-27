@@ -14,8 +14,8 @@ android {
         applicationId = "com.multiemulan.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 27
-        versionName = "0.15.1"
+        versionCode = 28
+        versionName = "0.15.2"
         if (mgbaSioSource != null) {
             externalNativeBuild.cmake {
                 arguments += "-DMGBA_SIO_SOURCE=${rootProject.file(mgbaSioSource).invariantSeparatorsPath}"
