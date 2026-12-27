@@ -74,7 +74,10 @@ fun main() = application {
         title = if (DesktopInstance.number > 1) "MulTiEmu-Lan · ventana ${DesktopInstance.number}" else "MulTiEmu-Lan",
         onPreviewKeyEvent = state::onKey,
     ) {
-        remember { window.minimumSize = java.awt.Dimension(560, 380) }
+        remember {
+            window.minimumSize = java.awt.Dimension(560, 380)
+            DesktopNav.main = window
+        }
         App(state, window)
     }
 }

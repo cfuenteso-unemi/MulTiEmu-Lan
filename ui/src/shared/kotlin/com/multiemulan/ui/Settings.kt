@@ -130,6 +130,7 @@ fun SettingsPanel(theme: ConsoleThemeSpec, title: String, store: SettingsStore,
     val current = categories[selected.coerceIn(0, categories.lastIndex)]
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = theme.shape, color = theme.surface) {
+            NavTarget()
             Column(Modifier.widthIn(max = 520.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(title, color = Ink, style = MaterialTheme.typography.titleLarge)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

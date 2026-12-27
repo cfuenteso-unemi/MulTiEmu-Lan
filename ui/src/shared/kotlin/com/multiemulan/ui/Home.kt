@@ -86,6 +86,17 @@ object UiStatus {
     /** True when a game controller is connected; null while unknown. */
     var gamepad by mutableStateOf<Boolean?>(null)
 
+    /** Which info sheet is open: "wifi", "battery", "gamepad", "clock" or null. */
+    var sheet by mutableStateOf<String?>(null)
+
+    // What each app knows about its device. The sheets read these when they open.
+    var wifiName: () -> String? = { null }
+    var batteryInfo: () -> List<String> = { emptyList() }
+    var gamepadInfo: () -> List<String> = { emptyList() }
+    var gamepadActions: () -> List<SheetAction> = { emptyList() }
+    var openNetwork: (() -> Unit)? = null
+    var openPower: (() -> Unit)? = null
+
     private var watching = false
 
     @Synchronized
@@ -152,20 +163,76 @@ internal fun GamepadIcon(color: Color, detail: Color = Color.White) {
     }
 }
 
-/** Glass capsule of the top right corner: network, battery and clock. */
+private fun localAddresses(): String = runCatching {
+    java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+        .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>().filter { it.isSiteLocalAddress }
+        .mapNotNull { it.hostAddress }.distinct().joinToString()
+}.getOrDefault("")
+
+/** One icon of the status capsule. It can be pressed, and it shows the focus ring for keyboard and gamepad. */
+@Composable
+private fun StatusButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Row(Modifier.onFocusChanged { focused = it.isFocused }.clip(CircleShape)
+        .then(if (focused) Modifier.border(3.dp, Cyan, CircleShape) else Modifier)
+        .clickable {
+            UiSounds.play(UiSound.Open)
+            onClick()
+        }.padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) { content() }
+}
+
+/** The info sheet of the icon that was pressed, with the actions of this device. */
+@Composable
+private fun StatusSheetHost(theme: ConsoleThemeSpec) {
+    val kind = UiStatus.sheet ?: return
+    val close = { UiStatus.sheet = null }
+    val closeAction = SheetAction("Cerrar", "✕", sound = UiSound.Back, onClick = close)
+    when (kind) {
+        "wifi" -> HomeMenu(theme, "Red",
+            info = listOfNotNull(
+                UiStatus.wifiName()?.let { "Red Wi‑Fi: $it" },
+                localAddresses().takeIf { it.isNotBlank() }?.let { "Dirección IP: $it" },
+                if (UiStatus.online == true) "Estado: conectado a la red local" else "Estado: sin red local",
+            ),
+            actions = listOfNotNull(UiStatus.openNetwork?.let { open -> SheetAction("Ajustes de red del sistema", "⚙") { open() } }) + closeAction,
+            onDismiss = close)
+        "battery" -> HomeMenu(theme, "Batería",
+            info = listOf("Nivel: ${UiStatus.battery ?: "?"} %") + UiStatus.batteryInfo(),
+            actions = listOfNotNull(UiStatus.openPower?.let { open -> SheetAction("Ajustes de energía del sistema", "⚙") { open() } }) + closeAction,
+            onDismiss = close)
+        "gamepad" -> HomeMenu(theme, "Mando",
+            info = UiStatus.gamepadInfo().ifEmpty { listOf(if (UiStatus.gamepad == true) "Mando conectado" else "No hay mandos conectados.") },
+            actions = UiStatus.gamepadActions() + closeAction,
+            onDismiss = close)
+        else -> {
+            val now = java.time.ZonedDateTime.now()
+            val date = now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d 'de' MMMM 'de' yyyy",
+                java.util.Locale.forLanguageTag("es"))).replaceFirstChar { it.uppercase() }
+            HomeMenu(theme, "Fecha y hora", info = listOf(date, "Hora: ${clockText()}", "Zona horaria: ${now.zone}"),
+                actions = listOf(closeAction), onDismiss = close)
+        }
+    }
+}
+
+/** Glass capsule of the top right corner: controller, network, battery and clock. Every part opens its info. */
 @Composable
 private fun StatusCapsule(theme: ConsoleThemeSpec, time: String) {
     remember { UiStatus.startNetworkWatch() }
     val glass = Brush.verticalGradient(listOf(Color.White.copy(alpha = .96f), Color.White.copy(alpha = .72f)))
     val rim = Brush.verticalGradient(listOf(Color.White, theme.accent.copy(alpha = .4f)))
     Row(Modifier.shadow(3.dp, CircleShape).clip(CircleShape).background(glass).border(2.dp, rim, CircleShape)
-        .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (UiStatus.gamepad == true) GamepadIcon(theme.accent)
-        if (UiStatus.online == true) WifiIcon(theme.accent)
-        UiStatus.battery?.let { BatteryMeter(it) }
-        Text(time, color = Ink, style = theme.label, fontWeight = FontWeight.Bold)
+        .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (UiStatus.gamepad != null) StatusButton({ UiStatus.sheet = "gamepad" }) {
+            GamepadIcon(if (UiStatus.gamepad == true) theme.accent else theme.accent.copy(alpha = .35f))
+        }
+        if (UiStatus.online != null) StatusButton({ UiStatus.sheet = "wifi" }) {
+            WifiIcon(if (UiStatus.online == true) theme.accent else theme.accent.copy(alpha = .35f))
+        }
+        UiStatus.battery?.let { level -> StatusButton({ UiStatus.sheet = "battery" }) { BatteryMeter(level) } }
+        StatusButton({ UiStatus.sheet = "clock" }) { Text(time, color = Ink, style = theme.label, fontWeight = FontWeight.Bold) }
     }
+    StatusSheetHost(theme)
 }
 
 /**

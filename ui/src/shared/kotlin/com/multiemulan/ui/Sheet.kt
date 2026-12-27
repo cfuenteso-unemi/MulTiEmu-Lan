@@ -53,6 +53,7 @@ data class SheetAction(
 private fun SheetFrame(theme: ConsoleThemeSpec, alpha: Float, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = theme.shape, color = theme.surface.copy(alpha = alpha)) {
+            NavTarget()
             Column(Modifier.widthIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
         }

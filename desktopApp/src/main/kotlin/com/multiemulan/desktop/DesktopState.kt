@@ -98,6 +98,26 @@ class DesktopState {
     @Volatile private var pad = emptySet<NesButton>()
     var padStatus by mutableStateOf("Buscando mandos…")
     var padStep by mutableIntStateOf(-1)
+    var hotLearn by mutableStateOf<String?>(null)
+
+    // What the status icons of the top bar show about the controller, and the actions of its sheet.
+    private val statusHooks = com.multiemulan.ui.UiStatus.let { status ->
+        status.gamepadInfo = {
+            listOf("Estado: $padStatus") +
+                HOTKEY_ACTIONS.map { "Atajo ${hotkeyLabel(it)}: ${hotkeyButtonName(hotkeyIndex(it))}" }
+        }
+        status.gamepadActions = {
+            listOf(com.multiemulan.ui.SheetAction("Configurar los 8 botones del juego", "✥") {
+                com.multiemulan.ui.UiStatus.sheet = null
+                startPadConfig()
+            }) + HOTKEY_ACTIONS.map { action ->
+                com.multiemulan.ui.SheetAction("Asignar atajo: ${hotkeyLabel(action)}", "◈") {
+                    com.multiemulan.ui.UiStatus.sheet = null
+                    startHotkeyLearn(action)
+                }
+            }
+        }
+    }
     private val gamepad = DesktopGamepad(
         onButtons = ::onPad, onMenu = ::onPadMenu, onStatus = {
             padStatus = it
@@ -106,7 +126,7 @@ class DesktopState {
             com.multiemulan.ui.UiStatus.gamepad = connected
             if (connected != was) com.multiemulan.ui.UiNotices.show("gamepad",
                 if (connected) "Mando conectado" else "Mando desconectado", if (connected) "Jugador 1 · $it" else "")
-        }, onLearn = ::onPadLearn,
+        }, onLearn = ::onPadLearn, onHotkey = ::onHotkey,
     ).also { it.start() }
 
     init {
@@ -507,6 +527,12 @@ class DesktopState {
         gamepad.learning = true
     }
 
+    fun startHotkeyLearn(action: String) {
+        hotLearn = action
+        gamepad.learning = true
+        com.multiemulan.ui.UiNotices.show("gamepad", "Pulsa un botón del mando", "para ${hotkeyLabel(action)}")
+    }
+
     fun cancelPadConfig() {
         padStep = -1
         gamepad.learning = false
@@ -514,6 +540,13 @@ class DesktopState {
 
     private fun onPadLearn(index: Int) {
         val step = padStep
+        hotLearn?.let { action ->
+            DesktopSettings.set("padHot.$action", index.toString())
+            hotLearn = null
+            gamepad.learning = false
+            com.multiemulan.ui.UiNotices.show("gamepad", "Atajo asignado", "${hotkeyLabel(action)}: ${hotkeyButtonName(index)}")
+            return
+        }
         if (step !in padSteps.indices) return
         learned[padSteps[step].first] = index
         if (step + 1 < padSteps.size) {
@@ -541,12 +574,25 @@ class DesktopState {
 
     private fun onPad(buttons: Set<NesButton>) {
         pad = buttons
-        DesktopNav.update(buttons, windowFocused && (!playing || menuOpen))
+        DesktopNav.update(buttons, !playing || menuOpen)
         push()
     }
 
     private fun onPadMenu() {
         if (playing && windowFocused) toggleMenu()
+    }
+
+    private fun onHotkey(action: String) {
+        if (!windowFocused || !playing) {
+            if (action == "fullscreen") toggleFullscreen()
+            return
+        }
+        when (action) {
+            "menu" -> toggleMenu()
+            "save" -> if (localGame && !menuOpen) saveState()
+            "load" -> if (localGame && !menuOpen) loadState()
+            "fullscreen" -> toggleFullscreen()
+        }
     }
 
     fun toggleFullscreen() {

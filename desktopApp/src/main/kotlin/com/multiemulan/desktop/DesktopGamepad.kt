@@ -66,6 +66,7 @@ class DesktopGamepad(
     private val onMenu: () -> Unit,
     private val onStatus: (String) -> Unit,
     private val onLearn: (Int) -> Unit,
+    private val onHotkey: (String) -> Unit = {},
 ) {
     @Volatile var learning = false
     @Volatile private var mapping: Map<NesButton, Int> = loadMapping()
@@ -96,6 +97,7 @@ class DesktopGamepad(
             val xState = XInputState()
             val jState = JoyInfoEx()
             val xOn = BooleanArray(4)
+            var xPrevious = 0
             val jOn = BooleanArray(JOY_SLOTS)
             val previous = IntArray(JOY_SLOTS)
             var lastScan = 0L
@@ -116,6 +118,13 @@ class DesktopGamepad(
                         xOn[index] = true
                         xConnected++
                         held += fromXInput(xState.buttons.toInt() and 0xffff, xState.thumbLX.toInt(), xState.thumbLY.toInt())
+                        val xMask = xState.buttons.toInt() and 0xffff
+                        val xFresh = xMask and xPrevious.inv()
+                        xPrevious = xMask
+                        if (!learning) {
+                            if ((xFresh and 0x0040) != 0) onHotkey("save")
+                            if ((xFresh and 0x0080) != 0) onHotkey("load")
+                        }
                     } else {
                         xOn[index] = false
                     }
@@ -132,6 +141,10 @@ class DesktopGamepad(
                         val fresh = raw and previous[id].inv()
                         previous[id] = raw
                         if (fresh != 0 && learned < 0) learned = Integer.numberOfTrailingZeros(fresh)
+                        if (!learning) for (action in HOTKEY_ACTIONS) {
+                            val number = hotkeyIndex(action)
+                            if (number in 0..31 && ((fresh ushr number) and 1) != 0) onHotkey(action)
+                        }
                         for ((button, number) in mapping) if (((raw ushr number) and 1) != 0) held += button
                         held += fromAxes(jState.dwXpos, jState.dwYpos, jState.dwPOV)
                     } else {

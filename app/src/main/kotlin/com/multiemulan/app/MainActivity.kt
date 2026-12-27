@@ -326,6 +326,7 @@ class MainActivity : ComponentActivity() {
                 .putInt("wallpaper", com.multiemulan.ui.UiPrefs.wallpaper).apply()
         }
         welcome = !lanPrefs.getBoolean("welcomeDone", false) && tree == null
+        setupStatusHooks()
         watchGamepads()
         watchBattery()
         com.multiemulan.ui.LibraryUi.meta = com.multiemulan.ui.LibraryMeta(
@@ -736,6 +737,41 @@ class MainActivity : ComponentActivity() {
     private var settings by mutableStateOf(false)
     private var sheetGame by mutableStateOf<LibraryGame?>(null)
     private var welcome by mutableStateOf(false)
+    private var batteryLines: List<String> = emptyList()
+
+    private fun setupStatusHooks() {
+        val status = com.multiemulan.ui.UiStatus
+        status.wifiName = {
+            runCatching {
+                val wifi = applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+                wifi.connectionInfo?.ssid?.trim('"')?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+            }.getOrNull()
+        }
+        status.batteryInfo = { batteryLines }
+        status.gamepadInfo = {
+            val names = android.view.InputDevice.getDeviceIds().toList().mapNotNull { android.view.InputDevice.getDevice(it) }
+                .filter {
+                    (it.sources and android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD ||
+                        (it.sources and android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK
+                }.map { it.name }
+            if (names.isEmpty()) listOf("No hay mandos conectados.")
+            else names.mapIndexed { index, name -> "Mando ${index + 1}: $name" } +
+                "Atajos en partida: botón central abre el menú, L3 guarda el estado y R3 lo carga."
+        }
+        status.gamepadActions = {
+            listOf(SheetAction("Ajustes de controles", "✥") {
+                com.multiemulan.ui.UiStatus.sheet = null
+                settings = true
+            })
+        }
+        status.openNetwork = {
+            runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) }
+        }
+        status.openPower = {
+            runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS)) }
+        }
+    }
+
     private var gamepadListener: android.hardware.input.InputManager.InputDeviceListener? = null
 
     private fun refreshGamepad() {
@@ -780,6 +816,22 @@ class MainActivity : ComponentActivity() {
         val level = intent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = intent?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) ?: -1
         com.multiemulan.ui.UiStatus.battery = if (level >= 0 && scale > 0) level * 100 / scale else null
+        val plugged = intent?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        val state = intent?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val tenths = intent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+        batteryLines = buildList {
+            add(when (state) {
+                android.os.BatteryManager.BATTERY_STATUS_FULL -> "Estado: completa"
+                android.os.BatteryManager.BATTERY_STATUS_CHARGING -> "Estado: cargando" + when (plugged) {
+                    android.os.BatteryManager.BATTERY_PLUGGED_AC -> " (cargador)"
+                    android.os.BatteryManager.BATTERY_PLUGGED_USB -> " (USB)"
+                    android.os.BatteryManager.BATTERY_PLUGGED_WIRELESS -> " (inalámbrico)"
+                    else -> ""
+                }
+                else -> "Estado: funcionando con batería"
+            })
+            if (tenths > 0) add("Temperatura: ${tenths / 10} °C")
+        }
     }
     private var lanMenuOpen by mutableStateOf(false)
     private val profiles by lazy { Console.entries.associateWith { CoreProfile(it, lanPrefs) } }
@@ -836,6 +888,22 @@ class MainActivity : ComponentActivity() {
                 event.repeatCount, event.metaState, event.deviceId, event.scanCode, event.flags, event.source))
         }
         if (!resumed || !hasWindowFocus() || game == null || currentFocus is android.widget.EditText) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_BUTTON_MODE -> {
+                    menu(!quick)
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_THUMBL -> if (flow.mode == GameMode.LOCAL && !quick) {
+                    session?.requestState(false)
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_THUMBR -> if (flow.mode == GameMode.LOCAL && !quick) {
+                    session?.requestState(true)
+                    return true
+                }
+            }
+        }
         val down = event.action == KeyEvent.ACTION_DOWN
         if (!down && event.action != KeyEvent.ACTION_UP) return super.dispatchKeyEvent(event)
         if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) {

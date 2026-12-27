@@ -68,6 +68,7 @@ fun AppTheme(colorScheme: ColorScheme, referenceWidth: Dp = 640.dp, referenceHei
         CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale * UiPrefs.fontScale)) {
             MaterialTheme(colorScheme = colorScheme) {
                 Box(Modifier.fillMaxSize()) {
+                    NavTarget(root = true)
                     content()
                     NoticeHost(Modifier.align(Alignment.TopCenter))
                 }
@@ -118,6 +119,7 @@ fun WelcomeWizard(theme: ConsoleThemeSpec, steps: List<WelcomeStep>, onFinish: (
     val last = index == steps.lastIndex
     Dialog(onDismissRequest = onFinish) {
         Surface(shape = theme.shape, color = theme.surface) {
+            NavTarget()
             Column(Modifier.widthIn(max = 460.dp).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Paso ${index + 1} de ${steps.size}", color = theme.accent, style = theme.label)
                 Text(step.title, color = Ink, style = MaterialTheme.typography.titleLarge)
