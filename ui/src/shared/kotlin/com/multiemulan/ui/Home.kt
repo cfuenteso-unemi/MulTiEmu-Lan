@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** A game as the shared screens see it. Each app maps its own library entry to this. */
-data class UiGame(val title: String, val console: UiConsole) {
+data class UiGame(val title: String, val console: UiConsole, val label: String = title) {
     /** Same key in every screen: console and title. */
     val key: String get() = "${console.name}/$title"
 }
@@ -70,7 +70,7 @@ data class DockItem(
     val action: () -> Unit,
 )
 
-private fun clockText(): String {
+internal fun clockText(): String {
     val now = java.time.LocalTime.now()
     return String.format(java.util.Locale.ROOT, "%02d:%02d", now.hour, now.minute)
 }
@@ -131,7 +131,7 @@ private fun WifiIcon(color: Color) {
 }
 
 @Composable
-private fun BatteryMeter(level: Int) {
+private fun BatteryMeter(level: Int, showText: Boolean = true) {
     val fill = if (level <= 20) Color(0xFFE53935) else Color(0xFF43A047)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(Modifier.size(width = 28.dp, height = 14.dp)) {
@@ -144,7 +144,7 @@ private fun BatteryMeter(level: Int) {
             drawRoundRect(Ink, topLeft = Offset(body + 0.5.dp.toPx(), size.height * .3f),
                 size = Size(2.dp.toPx(), size.height * .4f), cornerRadius = CornerRadius(1.dp.toPx()))
         }
-        Text("$level %", color = Ink, fontSize = 11.sp, maxLines = 1)
+        if (showText) Text("$level %", color = Ink, fontSize = 11.sp, maxLines = 1)
     }
 }
 
@@ -216,7 +216,7 @@ private fun StatusSheetHost(theme: ConsoleThemeSpec) {
 
 /** Glass capsule of the top right corner: controller, network, battery and clock. Every part opens its info. */
 @Composable
-private fun StatusCapsule(theme: ConsoleThemeSpec, time: String) {
+internal fun StatusCapsule(theme: ConsoleThemeSpec, time: String, compact: Boolean = false) {
     remember { UiStatus.startNetworkWatch() }
     val glass = Brush.verticalGradient(listOf(Color.White.copy(alpha = .96f), Color.White.copy(alpha = .72f)))
     val rim = Brush.verticalGradient(listOf(Color.White, theme.accent.copy(alpha = .4f)))
@@ -229,8 +229,8 @@ private fun StatusCapsule(theme: ConsoleThemeSpec, time: String) {
         if (UiStatus.online != null) StatusButton({ UiStatus.sheet = "wifi" }) {
             WifiIcon(if (UiStatus.online == true) theme.accent else theme.accent.copy(alpha = .35f))
         }
-        UiStatus.battery?.let { level -> StatusButton({ UiStatus.sheet = "battery" }) { BatteryMeter(level) } }
-        StatusButton({ UiStatus.sheet = "clock" }) { Text(time, color = Ink, style = theme.label, fontWeight = FontWeight.Bold) }
+        UiStatus.battery?.let { level -> StatusButton({ UiStatus.sheet = "battery" }) { BatteryMeter(level, !compact) } }
+        StatusButton({ UiStatus.sheet = "clock" }) { Text(time, color = Ink, style = theme.label, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
     }
     StatusSheetHost(theme)
 }
@@ -239,45 +239,6 @@ private fun StatusCapsule(theme: ConsoleThemeSpec, time: String) {
  * Top bar of the home screen: player, mode and the active filter on the left; battery and clock on the right.
  * The filter chip opens and closes the panel with the console tabs and the search.
  */
-@Composable
-fun HomeTopBar(theme: ConsoleThemeSpec, mode: String, filterLabel: String, filtersOpen: Boolean,
-    onToggleFilters: () -> Unit, avatar: String = "P1") {
-    var time by remember { mutableStateOf(clockText()) }
-    LaunchedEffect(Unit) {
-        var last = 0L
-        while (true) {
-            withFrameNanos { nanos ->
-                if (nanos - last > 5_000_000_000L) {
-                    last = nanos
-                    time = clockText()
-                }
-            }
-        }
-    }
-    var focused by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(40.dp).clip(CircleShape)
-            .background(Brush.verticalGradient(listOf(Color.White, theme.surface)))
-            .border(2.dp, theme.accent.copy(alpha = .6f), CircleShape), contentAlignment = Alignment.Center) {
-            Text(avatar, color = theme.accent, style = theme.label)
-        }
-        Text(mode, Modifier.background(theme.surface, theme.shape).padding(horizontal = 10.dp, vertical = 6.dp),
-            color = Ink, style = theme.label, maxLines = 1)
-        Text("$filterLabel ${if (filtersOpen) "▴" else "▾"}", Modifier.widthIn(max = 220.dp)
-            .onFocusChanged { focused = it.isFocused }.clip(theme.shape)
-            .background(if (filtersOpen) theme.accent else theme.surface.copy(alpha = .85f))
-            .border(if (focused) 3.dp else 1.dp, if (focused) Cyan else theme.accent.copy(alpha = .35f), theme.shape)
-            .clickable {
-                UiSounds.move()
-                onToggleFilters()
-            }.padding(horizontal = 12.dp, vertical = 8.dp),
-            color = if (filtersOpen) Color.White else Ink, style = theme.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.weight(1f))
-        StatusCapsule(theme, time)
-    }
-}
-
 /** One tab per console, like the colored folders of the Wii U menu. [counts] has the number of games per console (null = all). */
 @Composable
 fun ConsoleTabs(theme: ConsoleThemeSpec, selected: UiConsole?, counts: Map<UiConsole?, Int>,
@@ -295,8 +256,12 @@ fun ConsoleTabs(theme: ConsoleThemeSpec, selected: UiConsole?, counts: Map<UiCon
                         UiSounds.move()
                         onSelect(console)
                     }.padding(vertical = 10.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                    Text("${console?.label ?: "Todas"} · ${counts[console] ?: 0}", color = if (active) Color.White else Ink,
-                        style = theme.label, maxLines = 1, textAlign = TextAlign.Center)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(console?.label ?: "Todas", color = if (active) Color.White else Ink, style = theme.label,
+                            maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
+                        Text("${counts[console] ?: 0}", color = if (active) Color.White.copy(alpha = .85f) else Ink.copy(alpha = .65f),
+                            fontSize = 11.sp, maxLines = 1)
+                    }
                 }
             }
         }
@@ -341,7 +306,7 @@ fun GameTile(theme: ConsoleThemeSpec, game: UiGame, cover: ImageBitmap?, enabled
                 onFavorite()
             }.padding(4.dp),
             color = if (favorite) Color(0xFFFFB300) else theme.accent.copy(alpha = .8f), fontSize = 18.sp)
-        if (active || cover == null) Text(game.title, Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+        if (active || cover == null) Text(game.label, Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .background(Ink.copy(alpha = .72f)).padding(4.dp),
             color = Color.White, fontSize = 11.sp, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
     }

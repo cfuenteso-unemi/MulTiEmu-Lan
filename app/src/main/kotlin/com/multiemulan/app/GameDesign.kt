@@ -73,7 +73,7 @@ internal val keyButtons = mapOf(
 @Composable
 internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: List<LibraryGame>,
     lan: Boolean, ready: Boolean, downloading: Boolean, change: (Console?) -> Unit,
-    cores: () -> Unit, download: () -> Unit, unionLabel: Boolean = false) {
+    cores: () -> Unit, download: () -> Unit, unionLabel: Boolean = false, compact: Boolean = false) {
     val counts = remember(games) {
         mapOf<UiConsole?, Int>(null to games.size) + games.groupingBy { it.console.toUi() }.eachCount()
     }
@@ -81,7 +81,19 @@ internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: Lis
         (if (LibraryUi.query.isNotBlank()) " · búsqueda" else "") + (if (LibraryUi.favoritesOnly) " · ★" else "")
     Column(Modifier.fillMaxWidth().padding(horizontal = theme.spacing)) {
         HomeTopBar(theme, if (lan) (if (unionLabel) "Unión" else "LAN") else "Local", label, LibraryUi.filtersOpen, { LibraryUi.filtersOpen = !LibraryUi.filtersOpen })
-        if (LibraryUi.filtersOpen) {
+        if (LibraryUi.filtersOpen && compact) androidx.compose.ui.window.Dialog(onDismissRequest = { LibraryUi.filtersOpen = false }) {
+            Column(Modifier.clip(theme.shape).background(theme.surface).padding(12.dp)) {
+                ConsoleTabs(theme, filter?.toUi(), counts) { change(it.toConsole()) }
+                LibraryTools(theme)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                    GlassAction(download, enabled = !downloading && (counts[filter?.toUi()] ?: 0) > 0) {
+                        Text(if (downloading) "Descargando…" else "Descargar portadas")
+                    }
+                    GlassAction(cores, enabled = ready) { Text("Cores") }
+                }
+            }
+        }
+        if (LibraryUi.filtersOpen && !compact) {
             ConsoleTabs(theme, filter?.toUi(), counts) { change(it.toConsole()) }
             LibraryTools(theme)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
@@ -97,7 +109,7 @@ internal fun LibraryHeader(theme: ConsoleThemeSpec, filter: Console?, games: Lis
 @Composable
 internal fun LibraryCard(theme: ConsoleThemeSpec, game: LibraryGame, cover: ImageBitmap?, ready: Boolean,
     modifier: Modifier = Modifier.fillMaxWidth().aspectRatio(1f), play: () -> Unit) {
-    val ui = UiGame(libraryTitle(game), game.console.toUi())
+    val ui = UiGame(libraryTitle(game), game.console.toUi(), libraryLabel(game))
     GameTile(theme, ui, cover, ready, favorite = LibraryUi.meta.get(ui.key).favorite,
         onFavorite = { LibraryUi.meta.toggleFavorite(ui.key) }, sound = UiSound.Start, modifier = modifier, onClick = play)
 }
@@ -119,7 +131,7 @@ internal fun Console.toUi() = UiConsole.valueOf(name)
 internal fun UiConsole?.toConsole(): Console? = this?.let { Console.valueOf(it.name) }
 
 @Composable
-internal fun Controller(console: Console, size: Float, send: (NesButton,Boolean)->Unit) {
+internal fun ClassicController(console: Console, size: Float, send: (NesButton,Boolean)->Unit) {
     val theme = consoleTheme(console)
     val callback by rememberUpdatedState(send)
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal=8.dp)) {

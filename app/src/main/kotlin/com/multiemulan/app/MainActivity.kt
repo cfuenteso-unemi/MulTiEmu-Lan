@@ -379,7 +379,7 @@ class MainActivity : ComponentActivity() {
                         { "${it.console.name}/${libraryTitle(it)}" }, { libraryTitle(it) })
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                         LibraryHeader(theme, filter, libraryGames, lanMenuOpen || showRooms || lanStatus != null || flow.mode == GameMode.LAN, ready, downloading, ::setLibraryFilter,
-                            { showCores = true }, { downloadCovers(games) }, unionLabel = wirelessMode)
+                            { showCores = true }, { downloadCovers(games) }, unionLabel = wirelessMode, compact = this@BoxWithConstraints.maxHeight < 330.dp)
                         artStatus?.let { Text(it, Modifier.align(Alignment.CenterHorizontally)) }
                         com.multiemulan.ui.GameGrid(theme, games.size, { "${games[it].console}/${games[it].name}" },
                             Modifier.fillMaxWidth().weight(1f)) { index, tileModifier ->
@@ -950,7 +950,7 @@ class MainActivity : ComponentActivity() {
             val controlsHeight = minOf(220.dp, maxHeight * (if (landscape) .74f else .45f))
             NesVideo(output, profile, Modifier.fillMaxSize().padding(bottom = if (landscape) 0.dp else controlsHeight))
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                if (!quick) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(controlsHeight)
+                if (!quick) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(if (landscape) this@BoxWithConstraints.maxHeight else controlsHeight)
                     .graphicsLayer { alpha = profile.value("opacity", 78) / 100f }) {
                     Controller(profile.console, profile.value("size", 100) / 100f) { button, down ->
                         if (down) {
@@ -989,6 +989,7 @@ class MainActivity : ComponentActivity() {
                             add(SheetAction("Cargar estado", "⬆") { session?.requestState(true) })
                             add(SheetAction("Reiniciar", "↻") { flow.selected?.let { stopGame(); startLocal(it) } })
                         }
+                        add(SheetAction("Editar controles", "✥") { menu(false); ControlsEditor.start() })
                         add(SheetAction("Ajustes", "⚙") { options = true })
                         add(SheetAction("Cambiar ROM", "▤") { stopLan(); stopGame(); selectRom.launch(arrayOf("*/*")) })
                         add(SheetAction(if (flow.mode == GameMode.LAN) "Desconectar y salir" else "Salir", "⏏", sound = UiSound.Back) {

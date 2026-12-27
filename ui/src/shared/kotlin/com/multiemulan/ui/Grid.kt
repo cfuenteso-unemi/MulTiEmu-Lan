@@ -49,8 +49,10 @@ fun GameGrid(theme: ConsoleThemeSpec, count: Int, key: (Int) -> Any, modifier: M
     tile: @Composable (index: Int, tileModifier: Modifier) -> Unit) {
     BoxWithConstraints(modifier) {
         val target = if (maxWidth > 700.dp) 150.dp else 112.dp
-        val cols = (maxWidth / target).toInt().coerceIn(2, 7)
-        val side = maxWidth / cols
+        val cols0 = (maxWidth / target).toInt().coerceIn(2, 7)
+        val side = minOf(maxWidth / cols0, maxOf(maxHeight - 28.dp, 72.dp))
+        val cols = ((maxWidth / side) + 0.01f).toInt().coerceIn(2, 12)
+        val gridWidth = maxWidth
         val dotsHeight = 28.dp
         val rows = ((maxHeight - dotsHeight) / side).toInt().coerceIn(1, 4)
         val perPage = cols * rows
