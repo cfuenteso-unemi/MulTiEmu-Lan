@@ -37,3 +37,8 @@ app/.cxx/
 # Parches locales de referencia
 parche-cable-link.ps1
 parche-pitidos.ps1
+# Config local y binarios
+.idea/
+AGENTS.md
+*.apk
+
